@@ -355,6 +355,7 @@ def _compute_exec_limits(input_gb: float, vcpu: int, partitions: int = 0,
 #   891K-map-task stage runs on serverless storage only because its account
 #   profile raises this to 1M).
 SS_MAX_TOTAL_SHUFFLE_WRITE_GB = 4000
+SS_HARD_LIMIT_SHUFFLE_WRITE_GB = 5365  # 4 TiB + 904 GiB, the limit in the service's error message
 SS_MAX_MAP_TASKS_PER_SHUFFLE = 500_000
 
 
@@ -365,6 +366,14 @@ SS_MAX_MAP_TASKS_PER_SHUFFLE = 500_000
 # 79 KB (2000) $30.29 -> 157 KB (1000) $31.86 with fetch-wait unchanged past
 # ~80 KB (the stage becomes per-host bandwidth-bound there).
 MIN_SHUFFLE_BLOCK_KB = 80
+
+# Map-task count of a shuffle-writing stage above which local-disk shuffle
+# blocks get tiny at any spill-safe reducer count. Measured: a 230,400-task
+# scan feeding three joins of one 1.92 TB shuffle ran at 2000 reducers with
+# ~5 KB blocks and 94-95% fetch-wait on local disk (+69% vs EC2); on
+# serverless storage the same joins went 16 -> 2.5 min (-36% vs EC2). Two more
+# jobs (230K and 891K map tasks) won on serverless storage the same way.
+HUGE_MAP_TASKS = 100_000
 
 
 def _reduce_stage_blocks(stages):
@@ -1357,6 +1366,57 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             sp_cost = _even(min(sp_cost, _fetch_ceiling))
             sp_perf = _even(min(sp_perf, _fetch_ceiling))
 
+        # 3) Huge map count: blocks = bytes / (maps x reducers), so with 100K+
+        #    map tasks no spill-safe reducer count keeps local-disk blocks near
+        #    MIN_SHUFFLE_BLOCK_KB (80 KB at 230K maps would need ~100 reducers).
+        #    Raising partitions to fix the source's spill is what shrinks them.
+        #    Serverless storage serves the shuffle instead of each executor and
+        #    is the measured fix; it stays opt-in (--serverless-storage), so
+        #    without the flag this only explains the risk.
+        _max_map_tasks = max((s.get('num_tasks', 0) or 0 for s in (stages_raw or [])
+                              if (s.get('shuffle_write_gb') or 0) > 0), default=0)
+        _peak_read_gb = max(((s.get('shuffle_read_gb') or 0) for s in (stages_raw or [])), default=0)
+        _pred_block_kb = (_peak_read_gb * 1024 * 1024 / (_max_map_tasks * min(sp_cost, sp_perf))
+                          if _max_map_tasks > 0 else None)
+        _huge_map_small_blocks = (_max_map_tasks >= HUGE_MAP_TASKS and _peak_read_gb >= 100
+                                  and _pred_block_kb is not None and _pred_block_kb < MIN_SHUFFLE_BLOCK_KB)
+        _ss_within_limits = (s_out_gb <= SS_MAX_TOTAL_SHUFFLE_WRITE_GB
+                             and _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE)
+        # A source that spilled at Spark's default 200 (or its own small count)
+        # and is re-recommended at >=5x the partitions spills no more: measured
+        # 6.7 TB spill at 200 -> 0 at 1000 and 2000 on the job above.
+        _spill_from_partitions = (_huge_map_small_blocks and not _spill_free
+                                  and min(sp_cost, sp_perf) >= 5 * (_src_parts or 200))
+        if _huge_map_small_blocks:
+            _maps_ok = _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE
+            if _ss_within_limits:
+                _ss_text = ('Use serverless storage: spark.aws.serverlessStorage.enabled=true and remove every '
+                            'spark.emr-serverless.*disk* key (within its limits: '
+                            f'{round(s_out_gb)} GB cumulative shuffle write <= {SS_MAX_TOTAL_SHUFFLE_WRITE_GB} GB, '
+                            f'{_max_map_tasks} map tasks <= {SS_MAX_MAP_TASKS_PER_SHUFFLE}).')
+                _ss_rec = 'spark.aws.serverlessStorage.enabled=true'
+            elif _maps_ok and s_out_gb <= SS_HARD_LIMIT_SHUFFLE_WRITE_GB:
+                _ss_text = ('Serverless storage fits under its hard limit but with little headroom '
+                            f'({round(s_out_gb)} GB cumulative shuffle write vs {SS_HARD_LIMIT_SHUFFLE_WRITE_GB} GB; '
+                            f'auto-enable gate {SS_MAX_TOTAL_SHUFFLE_WRITE_GB} GB). Test it on the current input size; '
+                            'input growth can push it over.')
+                _ss_rec = 'spark.aws.serverlessStorage.enabled=true (near the cumulative limit; test first)'
+            else:
+                _ss_text = ('Serverless storage is over its limits here '
+                            f'({round(s_out_gb)} GB written vs {SS_HARD_LIMIT_SHUFFLE_WRITE_GB} GB, {_max_map_tasks} map '
+                            f'tasks vs {SS_MAX_MAP_TASKS_PER_SHUFFLE}); reduce the map-side task count at the source '
+                            '(fewer, larger input files) instead.')
+                _ss_rec = 'reduce map-side task count'
+            _rule_notes.append({
+                'type': 'huge_map_count_small_blocks',
+                'severity': 'HIGH',
+                'message': (f'{_max_map_tasks} map tasks x {min(sp_cost, sp_perf)} reducers gives ~{_pred_block_kb:.1f} KB '
+                            f'shuffle blocks on the {round(_peak_read_gb)} GB reduce stage; on local disk such stages run '
+                            f'at >90% fetch-wait, and more partitions make it worse. {_ss_text}'),
+                'recommendation': _ss_rec,
+                'affected_stages': [],
+            })
+
         # Build base metrics
         base_metrics = {
             "input_gb": round(i_in_gb, 2),
@@ -1552,14 +1612,14 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             # Serverless storage: only when explicitly enabled and disk pressure is safe.
             # Eligibility is the service's hard limits, measured from failures:
             # cumulative shuffle written (not per stage - stages of 258 GB and
-            # 1.26 TB ran cleanly on it) and map tasks per shuffle.
+            # 1.26 TB ran cleanly on it) and map tasks per shuffle. Source
+            # spill blocks it (serverless storage leaves a 20 GB local disk),
+            # unless the spill came from too few partitions on a huge-map-count
+            # job that is re-recommended with >=5x the partitions.
             if serverless_storage:
                 disk_spill_per_exec = (disk_spill_gb + spill_gb) / max(max_exec, 1)
-                _max_map_tasks = max((s.get('num_tasks', 0) or 0 for s in (stages_raw or [])
-                                      if (s.get('shuffle_write_gb') or 0) > 0), default=0)
-                if (disk_spill_gb == 0 and disk_spill_per_exec <= 15
-                        and s_out_gb <= SS_MAX_TOTAL_SHUFFLE_WRITE_GB
-                        and _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE):
+                _ss_spill_ok = (disk_spill_gb == 0 and disk_spill_per_exec <= 15) or _spill_from_partitions
+                if _ss_spill_ok and _ss_within_limits:
                     cfg["spark.aws.serverlessStorage.enabled"] = "true"
                     # The deploy rejects ANY disk key with serverless storage,
                     # the driver's included, and these two shuffle settings.

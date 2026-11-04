@@ -167,6 +167,42 @@ def main():
     check("ss_refused_over_map_task_limit",
           cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
 
+    print("Huge map count")
+
+    def huge_maps(maps, write_gb=1921.0, spill=6000.0, parts=200):
+        # Scan with `maps` tasks writing one shuffle that a 2000-task join reads
+        st_ = [stage(1, maps, write_gb=write_gb, task_sec=320000),
+               stage(2, 2000, read_gb=1939.0, task_sec=260000, fetch_sec=245000,
+                     blocks=blocks_for(1939.0, 5), parents=[1])]
+        return extraction(cores=8, mem="54G", parts=parts, shuffle_read=1939.0, shuffle_write=write_gb,
+                          fetch_pct=45.0, idle=10.0, spill=spill, execs=80, stages=st_)
+
+    notes = lambda rec: {n["type"]: n for n in rec.get("bottleneck_warnings", [])}
+    cost, _ = recommend(huge_maps(230_400))
+    n = notes(cost).get("huge_map_count_small_blocks")
+    check("huge_maps_warned", n is not None and n["severity"] == "HIGH")
+    check("huge_maps_recommends_ss", n is not None and n["recommendation"] == "spark.aws.serverlessStorage.enabled=true")
+    check("huge_maps_ss_stays_opt_in", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+    cost, _ = recommend(huge_maps(12_000))
+    check("normal_maps_not_warned", "huge_map_count_small_blocks" not in notes(cost))
+
+    cost, _ = recommend(huge_maps(230_400), serverless_storage=True)
+    cfg = cost["spark_configs"]
+    check("ss_allowed_when_spill_from_partitions", cfg.get("spark.aws.serverlessStorage.enabled") == "true",
+          f"(partitions={cfg.get('spark.sql.shuffle.partitions')})")
+    check("ss_allowed_strips_disk", not any(k.startswith("spark.emr-serverless.") and "disk" in k for k in cfg))
+    cost, _ = recommend(huge_maps(12_000), serverless_storage=True)
+    check("ss_still_refused_on_spill_normal_maps",
+          cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+    cost, _ = recommend(huge_maps(230_400, write_gb=4500.0), serverless_storage=True)
+    n = notes(cost).get("huge_map_count_small_blocks")
+    check("near_ss_cap_recommends_test_first", n is not None and "near the cumulative limit" in n["recommendation"])
+    check("near_ss_cap_not_auto_enabled", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+    cost, _ = recommend(huge_maps(230_400, write_gb=6000.0), serverless_storage=True)
+    n = notes(cost).get("huge_map_count_small_blocks")
+    check("over_ss_cap_recommends_fewer_maps", n is not None and n["recommendation"] == "reduce map-side task count")
+    check("over_ss_cap_not_enabled", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+
     tail = {"driver_only_tail_sec": 820, "max_idle_gap_sec": 20}
     cost, _ = recommend(extraction(task_activity=tail))
     check("tail_timeout_set", cost["spark_configs"].get(
