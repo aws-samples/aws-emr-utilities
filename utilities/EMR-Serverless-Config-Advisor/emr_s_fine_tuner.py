@@ -346,6 +346,154 @@ def _compute_exec_limits(input_gb: float, vcpu: int, partitions: int = 0,
     return max_exec, min_exec
 
 
+# Serverless storage service limits, measured from job failures:
+# - "Serverless Storage limit exceeded" is raised on CUMULATIVE shuffle written
+#   by the job, not live/retained shuffle: two jobs failed at 4.88 TiB written
+#   while live shuffle stayed under 0.7 TiB (limit raised from ~2.0 TiB to
+#   4.88 TiB in Oct 2026). Gate at ~80% of it for day-to-day input growth.
+# - A single shuffle may not have more than 500K map tasks (one job with an
+#   891K-map-task stage runs on serverless storage only because its account
+#   profile raises this to 1M).
+SS_MAX_TOTAL_SHUFFLE_WRITE_GB = 4000
+SS_HARD_LIMIT_SHUFFLE_WRITE_GB = 5365  # 4 TiB + 904 GiB, the limit in the service's error message
+SS_MAX_MAP_TASKS_PER_SHUFFLE = 500_000
+
+
+# Average shuffle block size below which a reduce stage on EMR Serverless
+# local disk becomes fetch-bound. Every executor serves its own shuffle (no
+# external shuffle service), so per-block overhead is paid per host. Measured
+# on one 11 TB reduce stage: 20 KB blocks (8000 partitions) $43.42 ->
+# 79 KB (2000) $30.29 -> 157 KB (1000) $31.86 with fetch-wait unchanged past
+# ~80 KB (the stage becomes per-host bandwidth-bound there).
+MIN_SHUFFLE_BLOCK_KB = 80
+
+# Map-task count of a shuffle-writing stage above which local-disk shuffle
+# blocks get tiny at any spill-safe reducer count. Measured: a 230,400-task
+# scan feeding three joins of one 1.92 TB shuffle ran at 2000 reducers with
+# ~5 KB blocks and 94-95% fetch-wait on local disk (+69% vs EC2); on
+# serverless storage the same joins went 16 -> 2.5 min (-36% vs EC2). Two more
+# jobs (230K and 891K map tasks) won on serverless storage the same way.
+HUGE_MAP_TASKS = 100_000
+
+
+def _reduce_stage_blocks(stages):
+    """Per reduce stage: bounds on the average shuffle block size, and the
+    fetch-wait share of its task time.
+
+    The true average block lies between two estimates, each wrong in one
+    direction:
+    - block_kb_low = bytes read / (map tasks x reduce tasks), map tasks summed
+      over the parent stages that wrote shuffle. A stage that unions N
+      branches pairs each reducer with one branch's maps only, so this
+      undercounts by up to N^2 (an 11 TB 4-branch stage measured 19.5 KB here
+      vs ~78 KB real).
+    - block_kb_high = bytes read / "Blocks Fetched". AQE batch fetch merges
+      contiguous blocks into one fetch, so this overcounts (one job reported
+      297 MB "blocks"); it matched the real size on the union stage above.
+    Needs the extractor's optional `shuffle_fetch_wait_sec` (and
+    `parent_ids` / `shuffle_blocks_fetched` for the two bounds); returns []
+    without it so every rule that depends on this stays dormant on old
+    extractions.
+    """
+    by_id = {s.get('stage_id'): s for s in (stages or []) if isinstance(s, dict)}
+    out = []
+    for s in by_id.values():
+        read_gb = s.get('shuffle_read_gb') or 0
+        if read_gb <= 0 or 'shuffle_fetch_wait_sec' not in s:
+            continue
+        reducers = s.get('num_tasks') or 0
+        maps = sum((by_id[pid].get('num_tasks') or 0) for pid in (s.get('parent_ids') or [])
+                   if pid in by_id and (by_id[pid].get('shuffle_write_gb') or 0) > 0)
+        blocks = s.get('shuffle_blocks_fetched') or 0
+        task_sec = s.get('total_task_time_sec') or 0
+        out.append({
+            'stage_id': s.get('stage_id'),
+            'read_gb': read_gb,
+            'reducers': reducers,
+            'maps': maps,
+            'block_kb_low': (read_gb * 1024 * 1024 / (maps * reducers)
+                             if maps > 0 and reducers > 0 else None),
+            'block_kb_high': read_gb * 1024 * 1024 / blocks if blocks > 0 else None,
+            'fetch_wait_sec': s.get('shuffle_fetch_wait_sec') or 0,
+            'fetch_share': (s.get('shuffle_fetch_wait_sec') or 0) / task_sec if task_sec > 0 else 0.0,
+        })
+    return out
+
+
+def _fetch_bound_partition_ceiling(stages, src_partitions):
+    """Highest spark.sql.shuffle.partitions that keeps every fetch-bound reduce
+    stage at >= MIN_SHUFFLE_BLOCK_KB average blocks, or None.
+
+    With the map side fixed, a reduce stage's blocks shrink in proportion to
+    its reducer count, so the source's block size scales to any partition
+    count: block(p) = block(src) x src_partitions / p. Uses block_kb_high
+    (the optimistic bound) so the ceiling is never tighter than the data
+    supports. Only stages that are fetch-bound (>40% of task time in
+    fetch-wait, >=100 GB read) AND carry >=25% of the job's fetch-wait bind
+    it: stages whose blocks are tiny because of a huge map count (scans of
+    50K+ files) barely move with partitions and are not where the time goes.
+
+    Field evidence (11 TB 4-branch reduce on 8c local disk): 8000 partitions
+    (20 KB blocks) $43.42 -> 2000 (79 KB) $30.29 -> 1000 (157 KB) $31.86, and
+    the recommender sized 4510 from the 1000-partition run's spill - 35 KB
+    blocks, the shape that ran worst.
+    """
+    if not src_partitions or src_partitions <= 0:
+        return None
+    blocks = _reduce_stage_blocks(stages)
+    total_fetch_wait = sum(b['fetch_wait_sec'] for b in blocks)
+    if total_fetch_wait <= 0:
+        return None
+    ceiling = None
+    for b in blocks:
+        if (b['read_gb'] < 100 or b['fetch_share'] <= 0.40 or not b['block_kb_high']
+                or b['fetch_wait_sec'] < 0.25 * total_fetch_wait):
+            continue
+        stage_ceiling = int(src_partitions * b['block_kb_high'] / MIN_SHUFFLE_BLOCK_KB)
+        ceiling = stage_ceiling if ceiling is None else min(ceiling, stage_ceiling)
+    return ceiling
+
+
+def _driver_only_tail(task_activity):
+    """Driver-only time at the end of the app, plus the longest mid-app idle gap.
+
+    Reads the extractor's optional `task_activity` block (TaskEnd launch/finish
+    times). Returns (tail_sec, max_idle_gap_sec) or (None, None) when absent -
+    older extractions have no such block, so every rule that depends on it
+    stays dormant for them.
+
+    On EMR Serverless with local shuffle disks, shuffle tracking keeps every
+    executor that holds shuffle data alive through the tail (no timeout by
+    default), so a long output job commit bills the whole fleet while no task
+    runs. Measured: 13.7 of 30.4 min (2,000-file commit) and 5.0 of 11.9 min
+    (600-file commit), ~50% of paid core-hours idle.
+    """
+    if not isinstance(task_activity, dict):
+        return None, None
+    tail = task_activity.get('driver_only_tail_sec')
+    if tail is None:
+        return None, None
+    return max(0.0, float(tail)), float(task_activity.get('max_idle_gap_sec') or 0.0)
+
+
+def _tail_shuffle_tracking_timeout(task_activity):
+    """spark.dynamicAllocation.shuffleTracking.timeout (seconds) that releases
+    executors during a long driver-only tail, or None.
+
+    The timeout is 3x the longest mid-app idle gap (floor 300 s, cap 900 s),
+    so executors are never released between stages that still need their
+    shuffle - only in the tail. It fires only when the tail is at least twice
+    the timeout. Measured: a 13.7-min commit tail with all executors held;
+    timeout + min 2 executors took that job $11.26 -> $3.97 together with
+    other changes.
+    """
+    tail, gap = _driver_only_tail(task_activity)
+    if tail is None:
+        return None
+    timeout = int(min(900, max(300, 3 * gap)))
+    return timeout if tail >= 2 * timeout else None
+
+
 # shuffle_optimized disk throughput (GB/s) by worker vCPU x disk size —
 # the EMR Serverless service-side tier table (verified empirically via
 # per-tier disk benchmark runs on each worker shape).
@@ -619,7 +767,7 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                                   target_partition_size_mib: int = 1024,
                                   serverless_storage: bool = False) -> Tuple[List[Dict], List[Dict]]:
     """Generate cost, performance, and IO-optimized recommendations."""
-    
+
     # Load metrics
     all_data = load_json_files(input_path, limit)
     
@@ -661,6 +809,7 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             'application_name': data.get('application_name', app_info.get('application_name')),
             'job_id': app_info.get('job_id'),
             'total_run_duration_hours': data.get('total_run_duration_hours', app_info.get('total_run_duration_hours')),
+            '_task_activity_raw': data.get('task_activity'),
             'io_total_input_gb': io_data.get('total_input_gb'),
             'io_total_output_gb': io_data.get('total_output_gb', 0),
             'io_total_shuffle_read_gb': io_data.get('total_shuffle_read_gb'),
@@ -771,6 +920,40 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             if _bc_mb > 256 and worker_type == "Small":
                 worker_type = "Medium"
                 worker_cfg = {"vcpu": 8, "memory": 54}
+
+        # Field-learned rules (EC2 -> Serverless migrations, 2026-09/10). Each
+        # one is gated on evidence from the source run; notes explain any
+        # change in bottleneck_warnings.
+        _rule_notes = []
+        _src_parts = int(_parse_size_to_bytes(_spark_config_raw.get('spark.sql.shuffle.partitions')) or 0)
+        _src_mem_gb = _parse_size_to_gb(_spark_config_raw.get('spark.executor.memory'))
+        _spill_free = (spill_gb + disk_spill_gb) <= 0.01 * max(s_in_gb + s_out_gb, 1)
+
+        # Keep a proven Serverless shape on shuffle-serving-heavy jobs. Every
+        # Serverless executor serves its own shuffle, so the host count is a
+        # fetch-wait lever, not just a cost one, and the best shape is
+        # job-specific: one 2.7 TB-read job went 192x8c -> 96x16c with
+        # fetch-wait 79 -> 11 h and $10.12 -> $4.3, while another fetched
+        # fastest on many 4c hosts. A source run that already serves its
+        # shuffle cleanly (fetch-wait < 10%, no spill, busy cores) is the
+        # evidence; the spill-free path below would otherwise pick 4c and
+        # quadruple the serving hosts. Only blocks DOWNsizing the host.
+        _proven_shape = (not is_ec2 and orig_cores in (8, 16) and orig_cores > worker_cfg["vcpu"]
+                         and _src_mem_gb > 0 and s_in_gb >= 1000 and _spill_free
+                         and shuffle_fetch_wait_pct < 10 and idle_pct <= 25)
+        if _proven_shape:
+            _rule_notes.append({
+                'type': 'proven_shuffle_serving_shape',
+                'severity': 'INFO',
+                'message': (f'Kept the source executor shape {orig_cores}c/{int(round(_src_mem_gb))}g instead of '
+                            f'{worker_cfg["vcpu"]}c: the source served {round(s_in_gb)} GB of shuffle with '
+                            f'{round(shuffle_fetch_wait_pct, 1)}% fetch-wait and no spill. Smaller hosts multiply '
+                            f'shuffle-serving hosts; A/B the shape before changing it.'),
+                'recommendation': f'spark.executor.cores={orig_cores}',
+                'affected_stages': [],
+            })
+            worker_type = "Medium" if orig_cores == 8 else "Large"
+            worker_cfg = {"vcpu": orig_cores, "memory": int(round(_src_mem_gb))}
 
         shuffle_data_gb = max(s_in_gb, s_out_gb)
         shuffle_bytes = shuffle_data_gb * 1024 * 1024 * 1024
@@ -1134,7 +1317,106 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             worker_vcpu=worker_cfg["vcpu"],
             stages=stages_raw, fetch_wait_pct=shuffle_fetch_wait_pct,
             mode="performance")
-        
+
+        # Partition ceilings. Raising shuffle partitions shrinks every shuffle
+        # block (block = bytes / (maps x reducers)), and on Serverless, where
+        # each executor serves its own shuffle, small blocks are what makes a
+        # reduce stage fetch-bound. Both ceilings keep the 1000 floor above.
+        _src_mem_per_core = _src_mem_gb / orig_cores if orig_cores > 0 else 0
+        _rec_mem_per_core = worker_cfg["memory"] / worker_cfg["vcpu"]
+
+        def _even(p):
+            return max(1000, p - (p % 2))
+
+        # 1) A spill-free source already proves its partition count fits in
+        #    memory; going higher only shrinks blocks. Applies when the target
+        #    has at least the source's memory per core. Field evidence: a
+        #    spill-free 1000-partition run was re-recommended at 2748.
+        if (_spill_free and _src_parts >= 1000 and _src_mem_per_core > 0
+                and _rec_mem_per_core >= _src_mem_per_core * 0.95
+                and max(sp_cost, sp_perf) > _src_parts):
+            _rule_notes.append({
+                'type': 'spill_free_partition_ceiling',
+                'severity': 'INFO',
+                'message': (f'Shuffle partitions capped at the source\'s {_src_parts}: the source ran without '
+                            f'spill, so more partitions would only shrink shuffle blocks (cost mode had '
+                            f'{sp_cost}, performance {sp_perf}).'),
+                'recommendation': f'spark.sql.shuffle.partitions={_src_parts}',
+                'affected_stages': [],
+            })
+            sp_cost = _even(min(sp_cost, _src_parts))
+            sp_perf = _even(min(sp_perf, _src_parts))
+
+        # 2) Fetch-bound reduce stages: no partition count that would push their
+        #    average block under MIN_SHUFFLE_BLOCK_KB (see
+        #    _fetch_bound_partition_ceiling). Needs the extractor's per-stage
+        #    fetch fields; dormant on older extractions.
+        _fetch_ceiling = _fetch_bound_partition_ceiling(stages_raw, _src_parts)
+        if _fetch_ceiling is not None and max(sp_cost, sp_perf) > _fetch_ceiling:
+            _rule_notes.append({
+                'type': 'fetch_bound_small_blocks',
+                'severity': 'MEDIUM',
+                'message': (f'Fetch-bound reduce stage(s) (>40% of task time in fetch-wait): partitions capped at '
+                            f'{max(1000, _fetch_ceiling)} to keep average shuffle blocks >= {MIN_SHUFFLE_BLOCK_KB} KB '
+                            f'(cost mode had {sp_cost}, performance {sp_perf}). Fetch-wait on Serverless is also '
+                            f'shaped by host count; A/B the executor shape.'),
+                'recommendation': f'spark.sql.shuffle.partitions<={max(1000, _fetch_ceiling)}',
+                'affected_stages': [],
+            })
+            sp_cost = _even(min(sp_cost, _fetch_ceiling))
+            sp_perf = _even(min(sp_perf, _fetch_ceiling))
+
+        # 3) Huge map count: blocks = bytes / (maps x reducers), so with 100K+
+        #    map tasks no spill-safe reducer count keeps local-disk blocks near
+        #    MIN_SHUFFLE_BLOCK_KB (80 KB at 230K maps would need ~100 reducers).
+        #    Raising partitions to fix the source's spill is what shrinks them.
+        #    Serverless storage serves the shuffle instead of each executor and
+        #    is the measured fix; it stays opt-in (--serverless-storage), so
+        #    without the flag this only explains the risk.
+        _max_map_tasks = max((s.get('num_tasks', 0) or 0 for s in (stages_raw or [])
+                              if (s.get('shuffle_write_gb') or 0) > 0), default=0)
+        _peak_read_gb = max(((s.get('shuffle_read_gb') or 0) for s in (stages_raw or [])), default=0)
+        _pred_block_kb = (_peak_read_gb * 1024 * 1024 / (_max_map_tasks * min(sp_cost, sp_perf))
+                          if _max_map_tasks > 0 else None)
+        _huge_map_small_blocks = (_max_map_tasks >= HUGE_MAP_TASKS and _peak_read_gb >= 100
+                                  and _pred_block_kb is not None and _pred_block_kb < MIN_SHUFFLE_BLOCK_KB)
+        _ss_within_limits = (s_out_gb <= SS_MAX_TOTAL_SHUFFLE_WRITE_GB
+                             and _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE)
+        # A source that spilled at Spark's default 200 (or its own small count)
+        # and is re-recommended at >=5x the partitions spills no more: measured
+        # 6.7 TB spill at 200 -> 0 at 1000 and 2000 on the job above.
+        _spill_from_partitions = (_huge_map_small_blocks and not _spill_free
+                                  and min(sp_cost, sp_perf) >= 5 * (_src_parts or 200))
+        if _huge_map_small_blocks:
+            _maps_ok = _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE
+            if _ss_within_limits:
+                _ss_text = ('Use serverless storage: spark.aws.serverlessStorage.enabled=true and remove every '
+                            'spark.emr-serverless.*disk* key (within its limits: '
+                            f'{round(s_out_gb)} GB cumulative shuffle write <= {SS_MAX_TOTAL_SHUFFLE_WRITE_GB} GB, '
+                            f'{_max_map_tasks} map tasks <= {SS_MAX_MAP_TASKS_PER_SHUFFLE}).')
+                _ss_rec = 'spark.aws.serverlessStorage.enabled=true'
+            elif _maps_ok and s_out_gb <= SS_HARD_LIMIT_SHUFFLE_WRITE_GB:
+                _ss_text = ('Serverless storage fits under its hard limit but with little headroom '
+                            f'({round(s_out_gb)} GB cumulative shuffle write vs {SS_HARD_LIMIT_SHUFFLE_WRITE_GB} GB; '
+                            f'auto-enable gate {SS_MAX_TOTAL_SHUFFLE_WRITE_GB} GB). Test it on the current input size; '
+                            'input growth can push it over.')
+                _ss_rec = 'spark.aws.serverlessStorage.enabled=true (near the cumulative limit; test first)'
+            else:
+                _ss_text = ('Serverless storage is over its limits here '
+                            f'({round(s_out_gb)} GB written vs {SS_HARD_LIMIT_SHUFFLE_WRITE_GB} GB, {_max_map_tasks} map '
+                            f'tasks vs {SS_MAX_MAP_TASKS_PER_SHUFFLE}); reduce the map-side task count at the source '
+                            '(fewer, larger input files) instead.')
+                _ss_rec = 'reduce map-side task count'
+            _rule_notes.append({
+                'type': 'huge_map_count_small_blocks',
+                'severity': 'HIGH',
+                'message': (f'{_max_map_tasks} map tasks x {min(sp_cost, sp_perf)} reducers gives ~{_pred_block_kb:.1f} KB '
+                            f'shuffle blocks on the {round(_peak_read_gb)} GB reduce stage; on local disk such stages run '
+                            f'at >90% fetch-wait, and more partitions make it worse. {_ss_text}'),
+                'recommendation': _ss_rec,
+                'affected_stages': [],
+            })
+
         # Build base metrics
         base_metrics = {
             "input_gb": round(i_in_gb, 2),
@@ -1292,6 +1574,11 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                 peak_shuffle_gb = max(s_in_gb, s_out_gb)
                 zero_spill_parts = int(peak_shuffle_gb / (per_task_mem_gb * 0.7))
                 sp = max(sp, 1000, zero_spill_parts)
+                # The fetch-bound ceiling wins over the zero-spill floor: on a
+                # fetch-bound reduce, the run with more partitions (smaller
+                # blocks) was the slower and costlier one despite less spill.
+                if _fetch_ceiling is not None:
+                    sp = min(sp, max(1000, _fetch_ceiling))
                 cfg['spark.sql.shuffle.partitions'] = str(sp)
                 # MaxExecutors: size for 2-3 waves (avoid 4-6 waves of waiting).
                 # Waves are sized from SHUFFLE-based partitions only: partitions
@@ -1322,13 +1609,33 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             # zstd gives 50-100% better compression than lz4, reducing disk IO significantly
             if not is_ec2 and shuffle_fetch_wait_pct > 20 and cpu_pct < 50:
                 cfg["spark.io.compression.codec"] = "zstd"
-            # Serverless storage: only when explicitly enabled and disk pressure is safe
+            # Serverless storage: only when explicitly enabled and disk pressure is safe.
+            # Eligibility is the service's hard limits, measured from failures:
+            # cumulative shuffle written (not per stage - stages of 258 GB and
+            # 1.26 TB ran cleanly on it) and map tasks per shuffle. Source
+            # spill blocks it (serverless storage leaves a 20 GB local disk),
+            # unless the spill came from too few partitions on a huge-map-count
+            # job that is re-recommended with >=5x the partitions.
             if serverless_storage:
                 disk_spill_per_exec = (disk_spill_gb + spill_gb) / max(max_exec, 1)
-                if disk_spill_gb == 0 and max_stage_shuf_write <= 150 and disk_spill_per_exec <= 15:
+                _ss_spill_ok = (disk_spill_gb == 0 and disk_spill_per_exec <= 15) or _spill_from_partitions
+                if _ss_spill_ok and _ss_within_limits:
                     cfg["spark.aws.serverlessStorage.enabled"] = "true"
-                    cfg.pop("spark.emr-serverless.executor.disk", None)
-                    cfg.pop("spark.emr-serverless.executor.disk.type", None)
+                    # The deploy rejects ANY disk key with serverless storage,
+                    # the driver's included, and these two shuffle settings.
+                    for _k in ("spark.emr-serverless.executor.disk",
+                               "spark.emr-serverless.executor.disk.type",
+                               "spark.emr-serverless.driver.disk",
+                               "spark.sql.adaptive.localShuffleReader.enabled",
+                               "spark.shuffle.useOldFetchProtocol"):
+                        cfg.pop(_k, None)
+
+            # Driver-only tail: release executors that shuffle tracking would
+            # hold through a long output commit. Local-disk shuffle only (with
+            # serverless storage executors don't hold shuffle).
+            _tail_timeout = _tail_shuffle_tracking_timeout(row.get('_task_activity_raw'))
+            if _tail_timeout and cfg.get("spark.aws.serverlessStorage.enabled") != "true":
+                cfg["spark.dynamicAllocation.shuffleTracking.timeout"] = f"{_tail_timeout}s"
 
             # Balanced DRA rate controls for ramp-wasteful queries (COST mode only).
             # Performance-optimized mode intentionally keeps an aggressive ramp (its goal
@@ -1457,6 +1764,12 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             cost_rec['spark_configs']['spark.sql.optimizer.excludedRules'] = rules
             perf_rec['spark_configs']['spark.sql.optimizer.excludedRules'] = rules
 
+        if _rule_notes:
+            cost_rec.setdefault('bottleneck_warnings', []).extend(_rule_notes)
+            # The WindowGroupLimit path above can share one list between modes
+            if perf_rec.get('bottleneck_warnings') is not cost_rec['bottleneck_warnings']:
+                perf_rec.setdefault('bottleneck_warnings', []).extend(_rule_notes)
+
         cost_recs.append(cost_rec)
         perf_recs.append(perf_rec)
 
@@ -1549,7 +1862,9 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             cost_recs[-1]["optimization_mode"] = "cost"
             if saved_warnings:
                 cost_recs[-1]['bottleneck_warnings'] = saved_warnings
-                excluded = saved_warnings[0].get('recommendation', '')
+                # Re-apply only the excludedRules fix; other warnings are notes
+                excluded = next((w.get('recommendation', '') for w in saved_warnings
+                                 if (w.get('recommendation') or '').startswith('spark.sql.optimizer.excludedRules=')), '')
                 if excluded:
                     cost_recs[-1]['spark_configs'][excluded.split('=')[0]] = excluded.split('=', 1)[1]
             # Perf mode: keep large workers if they already have enough disks.

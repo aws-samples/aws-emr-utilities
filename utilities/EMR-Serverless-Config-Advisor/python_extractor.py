@@ -1229,6 +1229,9 @@ def extract_stage_details(events):
                     "input_bytes": 0,
                     "shuffle_read_bytes": 0,
                     "shuffle_write_bytes": 0,
+                    "shuffle_fetch_wait_ms": 0,
+                    "shuffle_blocks_fetched": 0,
+                    "shuffle_write_time_ns": 0,
                     "task_metrics_aggregated": False
                 }
             # Update metadata (safe even if entry already exists from
@@ -1309,6 +1312,9 @@ def extract_stage_details(events):
                     "input_bytes": 0,
                     "shuffle_read_bytes": 0,
                     "shuffle_write_bytes": 0,
+                    "shuffle_fetch_wait_ms": 0,
+                    "shuffle_blocks_fetched": 0,
+                    "shuffle_write_time_ns": 0,
                     "task_metrics_aggregated": False
                 }
 
@@ -1342,12 +1348,19 @@ def extract_stage_details(events):
                     if shuffle_read:
                         stages[key]["shuffle_read_bytes"] += shuffle_read.get(
                             "Remote Bytes Read", 0) + shuffle_read.get("Local Bytes Read", 0)
+                        stages[key]["shuffle_fetch_wait_ms"] += shuffle_read.get(
+                            "Fetch Wait Time", 0)
+                        stages[key]["shuffle_blocks_fetched"] += shuffle_read.get(
+                            "Remote Blocks Fetched", 0) + shuffle_read.get("Local Blocks Fetched", 0)
 
                     shuffle_write = task_metrics.get(
                         "Shuffle Write Metrics", {})
                     if shuffle_write:
                         stages[key]["shuffle_write_bytes"] += shuffle_write.get(
                             "Shuffle Bytes Written", 0)
+                        # "Shuffle Write Time" is NANOSECONDS
+                        stages[key]["shuffle_write_time_ns"] += shuffle_write.get(
+                            "Shuffle Write Time", 0)
 
             stage_task_counts[key] += 1
 
@@ -4248,7 +4261,8 @@ def process_application(args_tuple: Tuple[str, List[str], str]) -> Tuple[str, Di
     stages_list = stage_details_data.get("stages", [])
     from collections import defaultdict as _dd
     stage_io_agg = _dd(lambda: {"input": 0, "shuffle_read": 0, "shuffle_write": 0,
-                                 "mem_spill": 0, "disk_spill": 0, "run_time": 0, "tasks": 0})
+                                 "mem_spill": 0, "disk_spill": 0, "run_time": 0, "tasks": 0,
+                                 "fetch_wait": 0, "blocks": 0, "write_time": 0, "peak_mem": 0})
     for s in stages_list:
         a = stage_io_agg[s["stage_id"]]
         a["input"] += s.get("input_bytes", 0)
@@ -4259,6 +4273,10 @@ def process_application(args_tuple: Tuple[str, List[str], str]) -> Tuple[str, Di
         a["run_time"] += s.get("executor_run_time_ms", 0)
         a["cpu_time"] = a.get("cpu_time", 0) + s.get("executor_cpu_time_ms", 0)
         a["tasks"] += s.get("actual_task_count", 0)
+        a["fetch_wait"] += s.get("shuffle_fetch_wait_ms", 0)
+        a["blocks"] += s.get("shuffle_blocks_fetched", 0)
+        a["write_time"] += s.get("shuffle_write_time_ns", 0)
+        a["peak_mem"] = max(a["peak_mem"], s.get("peak_execution_memory_bytes", 0))
     GB = 1024 ** 3
     # One row per stage_id, not per attempt: each row already carries the
     # cross-attempt aggregate, so emitting a row per attempt multiplies every
@@ -4299,6 +4317,17 @@ def process_application(args_tuple: Tuple[str, List[str], str]) -> Tuple[str, Di
         # First failure across attempts: retry evidence survives even though
         # the final attempt succeeded (WGL/broadcast detection reads this)
         "failure_reason": s["_failure"],
+        # Additive (2026-10): shuffle-serving and memory evidence per stage.
+        # Consumers must treat these as optional - older extractions lack them.
+        # avg block = shuffle read bytes / blocks fetched; on Serverless every
+        # executor serves its own shuffle, so tiny blocks (<~80 KB) make reduce
+        # stages fetch-bound. map_tasks = tasks of the parent stages that wrote
+        # the shuffle this stage reads (sum over parents).
+        "parent_ids": s.get("parent_ids", []),
+        "shuffle_fetch_wait_sec": round(stage_io_agg[s["stage_id"]]["fetch_wait"] / 1000, 1),
+        "shuffle_write_time_sec": round(stage_io_agg[s["stage_id"]]["write_time"] / 1e9, 1),
+        "shuffle_blocks_fetched": stage_io_agg[s["stage_id"]]["blocks"],
+        "peak_task_execution_memory_gb": round(stage_io_agg[s["stage_id"]]["peak_mem"] / GB, 3),
     } for s in by_stage.values()]
 
     # Build executor_timeline (match Spark output format)
@@ -4317,6 +4346,40 @@ def process_application(args_tuple: Tuple[str, List[str], str]) -> Tuple[str, Di
                 "event": "removed", "executor_id": d.get("executor_id"),
             })
     executor_timeline.sort(key=lambda x: x["time_ms"])
+
+    # Task activity (additive, 2026-09): when tasks were actually running.
+    # Derived from TaskEnd launch/finish times (stage completion events are
+    # frequently missing in Serverless logs, so stage bounds are unreliable).
+    # driver_only_tail_sec = app end - last task finish: time the driver works
+    # alone at the end (typically the output job commit) while executors may
+    # still be held. max_idle_gap_sec = longest stretch with no task running
+    # between the first task and the last. Consumers must treat this as optional.
+    _task_iv = []
+    _app_end_ms = None
+    for _ev in all_events:
+        _name = _ev.get("Event")
+        if _name == "SparkListenerTaskEnd":
+            _ti = _ev.get("Task Info", {}) or {}
+            _a, _b = _ti.get("Launch Time"), _ti.get("Finish Time")
+            if _a and _b:
+                _task_iv.append((_a, _b))
+        elif _name == "SparkListenerApplicationEnd":
+            _app_end_ms = _ev.get("Timestamp")
+    task_activity = None
+    if _task_iv:
+        _task_iv.sort()
+        _gap, _cur = 0, _task_iv[0][1]
+        for _a, _b in _task_iv[1:]:
+            if _a > _cur:
+                _gap = max(_gap, _a - _cur)
+            _cur = max(_cur, _b)
+        task_activity = {
+            "first_task_launch_ms": _task_iv[0][0],
+            "last_task_finish_ms": _cur,
+            "application_end_ms": _app_end_ms,
+            "max_idle_gap_sec": round(_gap / 1000.0, 1),
+            "driver_only_tail_sec": round((_app_end_ms - _cur) / 1000.0, 1) if _app_end_ms else None,
+        }
 
     # Build shuffle_data_summary (match Spark output)
     io_app = io_summary.get("application_level", {})
@@ -4358,6 +4421,7 @@ def process_application(args_tuple: Tuple[str, List[str], str]) -> Tuple[str, Di
         "job_details": job_details,
         "sql_metrics": sql_metrics,
         "executor_timeline": executor_timeline,
+        "task_activity": task_activity,
         "sql_executions": sql_metrics.get("sql_executions", []),
         "query_plans": extract_query_plans(all_events),
         "spark_config": spark_config,
