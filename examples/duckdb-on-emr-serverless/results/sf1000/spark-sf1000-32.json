@@ -2,19 +2,19 @@
  "label": "spark-sf1000-32",
  "state": "SUCCESS",
  "details": "",
- "duration_s": 6345,
+ "duration_s": 6430,
  "billed": {
-  "vCPUHour": 59.692,
-  "memoryGBHour": 240.532,
-  "storageGBHour": 2527.5
+  "vCPUHour": 60.621,
+  "memoryGBHour": 244.269,
+  "storageGBHour": 2567.15
  },
  "queries": [
   {
    "q": 1,
    "engine": "spark",
-   "best": 21.94,
+   "best": 24.517,
    "all": [
-    21.94
+    24.517
    ],
    "rows": 100,
    "error": null
@@ -22,9 +22,9 @@
   {
    "q": 2,
    "engine": "spark",
-   "best": 47.494,
+   "best": 60.554,
    "all": [
-    47.494
+    60.554
    ],
    "rows": 2513,
    "error": null
@@ -32,9 +32,9 @@
   {
    "q": 3,
    "engine": "spark",
-   "best": 27.958,
+   "best": 29.471,
    "all": [
-    27.958
+    29.471
    ],
    "rows": 100,
    "error": null
@@ -42,9 +42,9 @@
   {
    "q": 4,
    "engine": "spark",
-   "best": 190.667,
+   "best": 205.919,
    "all": [
-    190.667
+    205.919
    ],
    "rows": 100,
    "error": null
@@ -52,9 +52,9 @@
   {
    "q": 5,
    "engine": "spark",
-   "best": 91.566,
+   "best": 110.964,
    "all": [
-    91.566
+    110.964
    ],
    "rows": 100,
    "error": null
@@ -62,9 +62,9 @@
   {
    "q": 6,
    "engine": "spark",
-   "best": 24.749,
+   "best": 21.773,
    "all": [
-    24.749
+    21.773
    ],
    "rows": 52,
    "error": null
@@ -72,9 +72,9 @@
   {
    "q": 7,
    "engine": "spark",
-   "best": 48.388,
+   "best": 50.985,
    "all": [
-    48.388
+    50.985
    ],
    "rows": 100,
    "error": null
@@ -82,9 +82,9 @@
   {
    "q": 8,
    "engine": "spark",
-   "best": 27.711,
+   "best": 29.42,
    "all": [
-    27.711
+    29.42
    ],
    "rows": 11,
    "error": null
@@ -92,9 +92,9 @@
   {
    "q": 9,
    "engine": "spark",
-   "best": 35.268,
+   "best": 36.439,
    "all": [
-    35.268
+    36.439
    ],
    "rows": 1,
    "error": null
@@ -102,9 +102,9 @@
   {
    "q": 10,
    "engine": "spark",
-   "best": 35.988,
+   "best": 32.734,
    "all": [
-    35.988
+    32.734
    ],
    "rows": 100,
    "error": null
@@ -112,9 +112,9 @@
   {
    "q": 11,
    "engine": "spark",
-   "best": 106.203,
+   "best": 113.677,
    "all": [
-    106.203
+    113.677
    ],
    "rows": 100,
    "error": null
@@ -122,9 +122,9 @@
   {
    "q": 12,
    "engine": "spark",
-   "best": 13.345,
+   "best": 16.196,
    "all": [
-    13.345
+    16.196
    ],
    "rows": 100,
    "error": null
@@ -132,9 +132,9 @@
   {
    "q": 13,
    "engine": "spark",
-   "best": 57.757,
+   "best": 57.88,
    "all": [
-    57.757
+    57.88
    ],
    "rows": 1,
    "error": null
@@ -142,9 +142,9 @@
   {
    "q": 14,
    "engine": "spark",
-   "best": 172.054,
+   "best": 158.944,
    "all": [
-    172.054
+    158.944
    ],
    "rows": 100,
    "error": null
@@ -152,9 +152,9 @@
   {
    "q": 15,
    "engine": "spark",
-   "best": 25.604,
+   "best": 24.625,
    "all": [
-    25.604
+    24.625
    ],
    "rows": 100,
    "error": null
@@ -162,9 +162,9 @@
   {
    "q": 16,
    "engine": "spark",
-   "best": 61.393,
+   "best": 54.591,
    "all": [
-    61.393
+    54.591
    ],
    "rows": 1,
    "error": null
@@ -172,9 +172,9 @@
   {
    "q": 17,
    "engine": "spark",
-   "best": 70.483,
+   "best": 67.578,
    "all": [
-    70.483
+    67.578
    ],
    "rows": 100,
    "error": null
@@ -182,9 +182,9 @@
   {
    "q": 18,
    "engine": "spark",
-   "best": 49.264,
+   "best": 59.526,
    "all": [
-    49.264
+    59.526
    ],
    "rows": 100,
    "error": null
@@ -192,9 +192,9 @@
   {
    "q": 19,
    "engine": "spark",
-   "best": 34.88,
+   "best": 31.152,
    "all": [
-    34.88
+    31.152
    ],
    "rows": 100,
    "error": null
@@ -202,9 +202,9 @@
   {
    "q": 20,
    "engine": "spark",
-   "best": 23.646,
+   "best": 29.996,
    "all": [
-    23.646
+    29.996
    ],
    "rows": 100,
    "error": null
@@ -212,9 +212,9 @@
   {
    "q": 21,
    "engine": "spark",
-   "best": 7.205,
+   "best": 7.097,
    "all": [
-    7.205
+    7.097
    ],
    "rows": 100,
    "error": null
@@ -222,9 +222,9 @@
   {
    "q": 22,
    "engine": "spark",
-   "best": 16.309,
+   "best": 18.696,
    "all": [
-    16.309
+    18.696
    ],
    "rows": 100,
    "error": null
@@ -232,9 +232,9 @@
   {
    "q": 23,
    "engine": "spark",
-   "best": 790.622,
+   "best": 795.123,
    "all": [
-    790.622
+    795.123
    ],
    "rows": 100,
    "error": null
@@ -242,9 +242,9 @@
   {
    "q": 24,
    "engine": "spark",
-   "best": 72.448,
+   "best": 75.696,
    "all": [
-    72.448
+    75.696
    ],
    "rows": 403,
    "error": null
@@ -252,9 +252,9 @@
   {
    "q": 25,
    "engine": "spark",
-   "best": 70.986,
+   "best": 81.543,
    "all": [
-    70.986
+    81.543
    ],
    "rows": 100,
    "error": null
@@ -262,9 +262,9 @@
   {
    "q": 26,
    "engine": "spark",
-   "best": 41.128,
+   "best": 44.797,
    "all": [
-    41.128
+    44.797
    ],
    "rows": 100,
    "error": null
@@ -272,9 +272,9 @@
   {
    "q": 27,
    "engine": "spark",
-   "best": 138.925,
+   "best": 151.219,
    "all": [
-    138.925
+    151.219
    ],
    "rows": 100,
    "error": null
@@ -282,9 +282,9 @@
   {
    "q": 28,
    "engine": "spark",
-   "best": 63.883,
+   "best": 67.617,
    "all": [
-    63.883
+    67.617
    ],
    "rows": 1,
    "error": null
@@ -292,9 +292,9 @@
   {
    "q": 29,
    "engine": "spark",
-   "best": 84.662,
+   "best": 80.02,
    "all": [
-    84.662
+    80.02
    ],
    "rows": 100,
    "error": null
@@ -302,9 +302,9 @@
   {
    "q": 30,
    "engine": "spark",
-   "best": 14.234,
+   "best": 12.677,
    "all": [
-    14.234
+    12.677
    ],
    "rows": 100,
    "error": null
@@ -312,9 +312,9 @@
   {
    "q": 31,
    "engine": "spark",
-   "best": 111.01,
+   "best": 133.884,
    "all": [
-    111.01
+    133.884
    ],
    "rows": 297,
    "error": null
@@ -322,9 +322,9 @@
   {
    "q": 32,
    "engine": "spark",
-   "best": 47.931,
+   "best": 60.546,
    "all": [
-    47.931
+    60.546
    ],
    "rows": 1,
    "error": null
@@ -332,9 +332,9 @@
   {
    "q": 33,
    "engine": "spark",
-   "best": 71.016,
+   "best": 91.763,
    "all": [
-    71.016
+    91.763
    ],
    "rows": 100,
    "error": null
@@ -342,9 +342,9 @@
   {
    "q": 34,
    "engine": "spark",
-   "best": 28.059,
+   "best": 27.73,
    "all": [
-    28.059
+    27.73
    ],
    "rows": 24231,
    "error": null
@@ -352,9 +352,9 @@
   {
    "q": 35,
    "engine": "spark",
-   "best": 38.068,
+   "best": 33.255,
    "all": [
-    38.068
+    33.255
    ],
    "rows": 100,
    "error": null
@@ -362,9 +362,9 @@
   {
    "q": 36,
    "engine": "spark",
-   "best": 40.324,
+   "best": 54.688,
    "all": [
-    40.324
+    54.688
    ],
    "rows": 100,
    "error": null
@@ -372,9 +372,9 @@
   {
    "q": 37,
    "engine": "spark",
-   "best": 19.129,
+   "best": 19.291,
    "all": [
-    19.129
+    19.291
    ],
    "rows": 4,
    "error": null
@@ -382,9 +382,9 @@
   {
    "q": 38,
    "engine": "spark",
-   "best": 47.237,
+   "best": 43.479,
    "all": [
-    47.237
+    43.479
    ],
    "rows": 1,
    "error": null
@@ -392,9 +392,9 @@
   {
    "q": 39,
    "engine": "spark",
-   "best": 16.684,
+   "best": 19.2,
    "all": [
-    16.684
+    19.2
    ],
    "rows": 14796,
    "error": null
@@ -402,9 +402,9 @@
   {
    "q": 40,
    "engine": "spark",
-   "best": 32.782,
+   "best": 33.285,
    "all": [
-    32.782
+    33.285
    ],
    "rows": 100,
    "error": null
@@ -412,9 +412,9 @@
   {
    "q": 41,
    "engine": "spark",
-   "best": 1.607,
+   "best": 1.504,
    "all": [
-    1.607
+    1.504
    ],
    "rows": 100,
    "error": null
@@ -422,9 +422,9 @@
   {
    "q": 42,
    "engine": "spark",
-   "best": 26.122,
+   "best": 31.262,
    "all": [
-    26.122
+    31.262
    ],
    "rows": 12,
    "error": null
@@ -432,9 +432,9 @@
   {
    "q": 43,
    "engine": "spark",
-   "best": 24.537,
+   "best": 24.971,
    "all": [
-    24.537
+    24.971
    ],
    "rows": 100,
    "error": null
@@ -442,9 +442,9 @@
   {
    "q": 44,
    "engine": "spark",
-   "best": 28.187,
+   "best": 31.581,
    "all": [
-    28.187
+    31.581
    ],
    "rows": 10,
    "error": null
@@ -452,9 +452,9 @@
   {
    "q": 45,
    "engine": "spark",
-   "best": 15.45,
+   "best": 15.798,
    "all": [
-    15.45
+    15.798
    ],
    "rows": 100,
    "error": null
@@ -462,9 +462,9 @@
   {
    "q": 46,
    "engine": "spark",
-   "best": 49.03,
+   "best": 52.257,
    "all": [
-    49.03
+    52.257
    ],
    "rows": 100,
    "error": null
@@ -472,9 +472,9 @@
   {
    "q": 47,
    "engine": "spark",
-   "best": 66.173,
+   "best": 48.126,
    "all": [
-    66.173
+    48.126
    ],
    "rows": 100,
    "error": null
@@ -482,9 +482,9 @@
   {
    "q": 48,
    "engine": "spark",
-   "best": 63.643,
+   "best": 61.192,
    "all": [
-    63.643
+    61.192
    ],
    "rows": 1,
    "error": null
@@ -492,9 +492,9 @@
   {
    "q": 49,
    "engine": "spark",
-   "best": 95.924,
+   "best": 106.917,
    "all": [
-    95.924
+    106.917
    ],
    "rows": 100,
    "error": null
@@ -502,9 +502,9 @@
   {
    "q": 50,
    "engine": "spark",
-   "best": 116.601,
+   "best": 45.477,
    "all": [
-    116.601
+    45.477
    ],
    "rows": 100,
    "error": null
@@ -512,9 +512,9 @@
   {
    "q": 51,
    "engine": "spark",
-   "best": 70.164,
+   "best": 69.289,
    "all": [
-    70.164
+    69.289
    ],
    "rows": 100,
    "error": null
@@ -522,9 +522,9 @@
   {
    "q": 52,
    "engine": "spark",
-   "best": 26.666,
+   "best": 30.992,
    "all": [
-    26.666
+    30.992
    ],
    "rows": 100,
    "error": null
@@ -532,9 +532,9 @@
   {
    "q": 53,
    "engine": "spark",
-   "best": 30.153,
+   "best": 29.22,
    "all": [
-    30.153
+    29.22
    ],
    "rows": 100,
    "error": null
@@ -542,9 +542,9 @@
   {
    "q": 54,
    "engine": "spark",
-   "best": 55.261,
+   "best": 62.246,
    "all": [
-    55.261
+    62.246
    ],
    "rows": 100,
    "error": null
@@ -552,9 +552,9 @@
   {
    "q": 55,
    "engine": "spark",
-   "best": 25.971,
+   "best": 31.114,
    "all": [
-    25.971
+    31.114
    ],
    "rows": 100,
    "error": null
@@ -562,9 +562,9 @@
   {
    "q": 56,
    "engine": "spark",
-   "best": 64.902,
+   "best": 84.835,
    "all": [
-    64.902
+    84.835
    ],
    "rows": 100,
    "error": null
@@ -572,9 +572,9 @@
   {
    "q": 57,
    "engine": "spark",
-   "best": 32.02,
+   "best": 31.053,
    "all": [
-    32.02
+    31.053
    ],
    "rows": 100,
    "error": null
@@ -582,9 +582,9 @@
   {
    "q": 58,
    "engine": "spark",
-   "best": 58.055,
+   "best": 72.233,
    "all": [
-    58.055
+    72.233
    ],
    "rows": 4,
    "error": null
@@ -592,9 +592,9 @@
   {
    "q": 59,
    "engine": "spark",
-   "best": 76.203,
+   "best": 72.171,
    "all": [
-    76.203
+    72.171
    ],
    "rows": 100,
    "error": null
@@ -602,9 +602,9 @@
   {
    "q": 60,
    "engine": "spark",
-   "best": 67.413,
+   "best": 83.711,
    "all": [
-    67.413
+    83.711
    ],
    "rows": 100,
    "error": null
@@ -612,9 +612,9 @@
   {
    "q": 61,
    "engine": "spark",
-   "best": 66.083,
+   "best": 71.096,
    "all": [
-    66.083
+    71.096
    ],
    "rows": 1,
    "error": null
@@ -622,9 +622,9 @@
   {
    "q": 62,
    "engine": "spark",
-   "best": 12.459,
+   "best": 9.244,
    "all": [
-    12.459
+    9.244
    ],
    "rows": 100,
    "error": null
@@ -632,9 +632,9 @@
   {
    "q": 63,
    "engine": "spark",
-   "best": 29.636,
+   "best": 28.74,
    "all": [
-    29.636
+    28.74
    ],
    "rows": 100,
    "error": null
@@ -642,9 +642,9 @@
   {
    "q": 64,
    "engine": "spark",
-   "best": 151.547,
+   "best": 145.768,
    "all": [
-    151.547
+    145.768
    ],
    "rows": 11492,
    "error": null
@@ -652,9 +652,9 @@
   {
    "q": 65,
    "engine": "spark",
-   "best": 43.663,
+   "best": 41.795,
    "all": [
-    43.663
+    41.795
    ],
    "rows": 100,
    "error": null
@@ -662,9 +662,9 @@
   {
    "q": 66,
    "engine": "spark",
-   "best": 47.869,
+   "best": 52.402,
    "all": [
-    47.869
+    52.402
    ],
    "rows": 20,
    "error": null
@@ -672,9 +672,9 @@
   {
    "q": 67,
    "engine": "spark",
-   "best": 315.604,
+   "best": 235.065,
    "all": [
-    315.604
+    235.065
    ],
    "rows": 100,
    "error": null
@@ -682,9 +682,9 @@
   {
    "q": 68,
    "engine": "spark",
-   "best": 60.222,
+   "best": 61.833,
    "all": [
-    60.222
+    61.833
    ],
    "rows": 100,
    "error": null
@@ -692,9 +692,9 @@
   {
    "q": 69,
    "engine": "spark",
-   "best": 37.049,
+   "best": 35.585,
    "all": [
-    37.049
+    35.585
    ],
    "rows": 100,
    "error": null
@@ -702,9 +702,9 @@
   {
    "q": 70,
    "engine": "spark",
-   "best": 44.058,
+   "best": 58.355,
    "all": [
-    44.058
+    58.355
    ],
    "rows": 52,
    "error": null
@@ -712,9 +712,9 @@
   {
    "q": 71,
    "engine": "spark",
-   "best": 67.089,
+   "best": 76.552,
    "all": [
-    67.089
+    76.552
    ],
    "rows": 209234,
    "error": null
@@ -722,9 +722,9 @@
   {
    "q": 72,
    "engine": "spark",
-   "best": 76.153,
+   "best": 74.155,
    "all": [
-    76.153
+    74.155
    ],
    "rows": 100,
    "error": null
@@ -732,9 +732,9 @@
   {
    "q": 73,
    "engine": "spark",
-   "best": 27.162,
+   "best": 26.737,
    "all": [
-    27.162
+    26.737
    ],
    "rows": 589,
    "error": null
@@ -742,9 +742,9 @@
   {
    "q": 74,
    "engine": "spark",
-   "best": 79.88,
+   "best": 86.761,
    "all": [
-    79.88
+    86.761
    ],
    "rows": 100,
    "error": null
@@ -752,9 +752,9 @@
   {
    "q": 75,
    "engine": "spark",
-   "best": 194.922,
+   "best": 201.582,
    "all": [
-    194.922
+    201.582
    ],
    "rows": 30,
    "error": null
@@ -762,9 +762,9 @@
   {
    "q": 76,
    "engine": "spark",
-   "best": 68.426,
+   "best": 80.214,
    "all": [
-    68.426
+    80.214
    ],
    "rows": 100,
    "error": null
@@ -772,9 +772,9 @@
   {
    "q": 77,
    "engine": "spark",
-   "best": 78.167,
+   "best": 107.31,
    "all": [
-    78.167
+    107.31
    ],
    "rows": 100,
    "error": null
@@ -782,9 +782,9 @@
   {
    "q": 78,
    "engine": "spark",
-   "best": 196.198,
+   "best": 191.19,
    "all": [
-    196.198
+    191.19
    ],
    "rows": 100,
    "error": null
@@ -792,9 +792,9 @@
   {
    "q": 79,
    "engine": "spark",
-   "best": 47.803,
+   "best": 49.773,
    "all": [
-    47.803
+    49.773
    ],
    "rows": 100,
    "error": null
@@ -802,9 +802,9 @@
   {
    "q": 80,
    "engine": "spark",
-   "best": 113.266,
+   "best": 135.896,
    "all": [
-    113.266
+    135.896
    ],
    "rows": 100,
    "error": null
@@ -812,9 +812,9 @@
   {
    "q": 81,
    "engine": "spark",
-   "best": 14.339,
+   "best": 14.146,
    "all": [
-    14.339
+    14.146
    ],
    "rows": 100,
    "error": null
@@ -822,9 +822,9 @@
   {
    "q": 82,
    "engine": "spark",
-   "best": 16.609,
+   "best": 14.836,
    "all": [
-    16.609
+    14.836
    ],
    "rows": 24,
    "error": null
@@ -832,9 +832,9 @@
   {
    "q": 83,
    "engine": "spark",
-   "best": 12.281,
+   "best": 10.224,
    "all": [
-    12.281
+    10.224
    ],
    "rows": 100,
    "error": null
@@ -842,9 +842,9 @@
   {
    "q": 84,
    "engine": "spark",
-   "best": 8.536,
+   "best": 7.003,
    "all": [
-    8.536
+    7.003
    ],
    "rows": 100,
    "error": null
@@ -852,9 +852,9 @@
   {
    "q": 85,
    "engine": "spark",
-   "best": 30.784,
+   "best": 28.151,
    "all": [
-    30.784
+    28.151
    ],
    "rows": 64,
    "error": null
@@ -862,9 +862,9 @@
   {
    "q": 86,
    "engine": "spark",
-   "best": 13.788,
+   "best": 15.23,
    "all": [
-    13.788
+    15.23
    ],
    "rows": 100,
    "error": null
@@ -872,9 +872,9 @@
   {
    "q": 87,
    "engine": "spark",
-   "best": 48.512,
+   "best": 42.394,
    "all": [
-    48.512
+    42.394
    ],
    "rows": 1,
    "error": null
@@ -882,9 +882,9 @@
   {
    "q": 88,
    "engine": "spark",
-   "best": 20.164,
+   "best": 18.741,
    "all": [
-    20.164
+    18.741
    ],
    "rows": 1,
    "error": null
@@ -892,9 +892,9 @@
   {
    "q": 89,
    "engine": "spark",
-   "best": 34.16,
+   "best": 30.88,
    "all": [
-    34.16
+    30.88
    ],
    "rows": 100,
    "error": null
@@ -902,9 +902,9 @@
   {
    "q": 90,
    "engine": "spark",
-   "best": 10.033,
+   "best": 7.722,
    "all": [
-    10.033
+    7.722
    ],
    "rows": 1,
    "error": null
@@ -912,9 +912,9 @@
   {
    "q": 91,
    "engine": "spark",
-   "best": 6.691,
+   "best": 6.789,
    "all": [
-    6.691
+    6.789
    ],
    "rows": 42,
    "error": null
@@ -922,9 +922,9 @@
   {
    "q": 92,
    "engine": "spark",
-   "best": 19.653,
+   "best": 21.353,
    "all": [
-    19.653
+    21.353
    ],
    "rows": 1,
    "error": null
@@ -932,9 +932,9 @@
   {
    "q": 93,
    "engine": "spark",
-   "best": 154.752,
+   "best": 143.644,
    "all": [
-    154.752
+    143.644
    ],
    "rows": 100,
    "error": null
@@ -942,9 +942,9 @@
   {
    "q": 94,
    "engine": "spark",
-   "best": 39.408,
+   "best": 34.812,
    "all": [
-    39.408
+    34.812
    ],
    "rows": 1,
    "error": null
@@ -952,9 +952,9 @@
   {
    "q": 95,
    "engine": "spark",
-   "best": 51.264,
+   "best": 49.417,
    "all": [
-    51.264
+    49.417
    ],
    "rows": 1,
    "error": null
@@ -962,9 +962,9 @@
   {
    "q": 96,
    "engine": "spark",
-   "best": 15.489,
+   "best": 15.598,
    "all": [
-    15.489
+    15.598
    ],
    "rows": 1,
    "error": null
@@ -972,9 +972,9 @@
   {
    "q": 97,
    "engine": "spark",
-   "best": 65.847,
+   "best": 61.602,
    "all": [
-    65.847
+    61.602
    ],
    "rows": 1,
    "error": null
@@ -982,9 +982,9 @@
   {
    "q": 98,
    "engine": "spark",
-   "best": 30.35,
+   "best": 33.27,
    "all": [
-    30.35
+    33.27
    ],
    "rows": 45075,
    "error": null
@@ -992,9 +992,9 @@
   {
    "q": 99,
    "engine": "spark",
-   "best": 22.189,
+   "best": 17.4,
    "all": [
-    22.189
+    17.4
    ],
    "rows": 100,
    "error": null
@@ -1002,7 +1002,7 @@
  ],
  "extra": {},
  "misc": [
-  "SPARK_VERSION=3.5.8-amzn-0 WAREHOUSE=s3://amzn-s3-demo-bucket/tpcds/warehouse_sf1000 REPEAT=1 TIMEOUT=1800"
+  "SPARK_VERSION=4.1.3-amzn-0-amzn.20261107222304 GLUE_DATABASE=tpcds_sf1000 REPEAT=1 TIMEOUT=1800"
  ],
  "repeat": "1",
  "timeout": "1800"

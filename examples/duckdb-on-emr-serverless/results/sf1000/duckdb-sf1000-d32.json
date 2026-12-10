@@ -2,19 +2,19 @@
  "label": "duckdb-sf1000-d32",
  "state": "SUCCESS",
  "details": "",
- "duration_s": 2332,
+ "duration_s": 2190,
  "billed": {
-  "vCPUHour": 20.738,
-  "memoryGBHour": 77.767,
-  "storageGBHour": 116.65
+  "vCPUHour": 19.476,
+  "memoryGBHour": 73.033,
+  "storageGBHour": 109.55
  },
  "queries": [
   {
    "q": 1,
    "engine": "duckdb",
-   "best": 3.842,
+   "best": 4.127,
    "all": [
-    3.842
+    4.127
    ],
    "rows": 100,
    "error": null
@@ -22,9 +22,9 @@
   {
    "q": 2,
    "engine": "duckdb",
-   "best": 4.382,
+   "best": 4.566,
    "all": [
-    4.382
+    4.566
    ],
    "rows": 2513,
    "error": null
@@ -32,9 +32,9 @@
   {
    "q": 3,
    "engine": "duckdb",
-   "best": 13.361,
+   "best": 13.566,
    "all": [
-    13.361
+    13.566
    ],
    "rows": 100,
    "error": null
@@ -42,9 +42,9 @@
   {
    "q": 4,
    "engine": "duckdb",
-   "best": 38.669,
+   "best": 36.256,
    "all": [
-    38.669
+    36.256
    ],
    "rows": 100,
    "error": null
@@ -52,9 +52,9 @@
   {
    "q": 5,
    "engine": "duckdb",
-   "best": 21.366,
+   "best": 22.915,
    "all": [
-    21.366
+    22.915
    ],
    "rows": 100,
    "error": null
@@ -62,9 +62,9 @@
   {
    "q": 6,
    "engine": "duckdb",
-   "best": 10.047,
+   "best": 10.361,
    "all": [
-    10.047
+    10.361
    ],
    "rows": 52,
    "error": null
@@ -72,9 +72,9 @@
   {
    "q": 7,
    "engine": "duckdb",
-   "best": 23.605,
+   "best": 23.207,
    "all": [
-    23.605
+    23.207
    ],
    "rows": 100,
    "error": null
@@ -82,9 +82,9 @@
   {
    "q": 8,
    "engine": "duckdb",
-   "best": 8.815,
+   "best": 8.954,
    "all": [
-    8.815
+    8.954
    ],
    "rows": 11,
    "error": null
@@ -92,9 +92,9 @@
   {
    "q": 9,
    "engine": "duckdb",
-   "best": 32.371,
+   "best": 31.321,
    "all": [
-    32.371
+    31.321
    ],
    "rows": 1,
    "error": null
@@ -102,9 +102,9 @@
   {
    "q": 10,
    "engine": "duckdb",
-   "best": 5.939,
+   "best": 6.183,
    "all": [
-    5.939
+    6.183
    ],
    "rows": 100,
    "error": null
@@ -112,9 +112,9 @@
   {
    "q": 11,
    "engine": "duckdb",
-   "best": 17.829,
+   "best": 16.867,
    "all": [
-    17.829
+    16.867
    ],
    "rows": 100,
    "error": null
@@ -122,9 +122,9 @@
   {
    "q": 12,
    "engine": "duckdb",
-   "best": 4.076,
+   "best": 4.384,
    "all": [
-    4.076
+    4.384
    ],
    "rows": 100,
    "error": null
@@ -132,9 +132,9 @@
   {
    "q": 13,
    "engine": "duckdb",
-   "best": 27.707,
+   "best": 29.02,
    "all": [
-    27.707
+    29.02
    ],
    "rows": 1,
    "error": null
@@ -142,9 +142,9 @@
   {
    "q": 14,
    "engine": "duckdb",
-   "best": 45.271,
+   "best": 41.905,
    "all": [
-    45.271
+    41.905
    ],
    "rows": 100,
    "error": null
@@ -152,9 +152,9 @@
   {
    "q": 15,
    "engine": "duckdb",
-   "best": 1.996,
+   "best": 2.205,
    "all": [
-    1.996
+    2.205
    ],
    "rows": 100,
    "error": null
@@ -162,9 +162,9 @@
   {
    "q": 16,
    "engine": "duckdb",
-   "best": 2.734,
+   "best": 2.757,
    "all": [
-    2.734
+    2.757
    ],
    "rows": 1,
    "error": null
@@ -172,9 +172,9 @@
   {
    "q": 17,
    "engine": "duckdb",
-   "best": 15.128,
+   "best": 20.417,
    "all": [
-    15.128
+    20.417
    ],
    "rows": 100,
    "error": null
@@ -182,9 +182,9 @@
   {
    "q": 18,
    "engine": "duckdb",
-   "best": 5.257,
+   "best": 5.673,
    "all": [
-    5.257
+    5.673
    ],
    "rows": 100,
    "error": null
@@ -192,9 +192,9 @@
   {
    "q": 19,
    "engine": "duckdb",
-   "best": 15.414,
+   "best": 15.97,
    "all": [
-    15.414
+    15.97
    ],
    "rows": 100,
    "error": null
@@ -202,9 +202,9 @@
   {
    "q": 20,
    "engine": "duckdb",
-   "best": 1.046,
+   "best": 1.09,
    "all": [
-    1.046
+    1.09
    ],
    "rows": 100,
    "error": null
@@ -212,9 +212,9 @@
   {
    "q": 21,
    "engine": "duckdb",
-   "best": 1.401,
+   "best": 1.6,
    "all": [
-    1.401
+    1.6
    ],
    "rows": 100,
    "error": null
@@ -222,9 +222,9 @@
   {
    "q": 22,
    "engine": "duckdb",
-   "best": 6.831,
+   "best": 6.784,
    "all": [
-    6.831
+    6.784
    ],
    "rows": 100,
    "error": null
@@ -232,9 +232,9 @@
   {
    "q": 23,
    "engine": "duckdb",
-   "best": 339.342,
+   "best": 334.343,
    "all": [
-    339.342
+    334.343
    ],
    "rows": 100,
    "error": null
@@ -242,9 +242,9 @@
   {
    "q": 24,
    "engine": "duckdb",
-   "best": 19.796,
+   "best": 20.417,
    "all": [
-    19.796
+    20.417
    ],
    "rows": 403,
    "error": null
@@ -252,9 +252,9 @@
   {
    "q": 25,
    "engine": "duckdb",
-   "best": 20.525,
+   "best": 19.277,
    "all": [
-    20.525
+    19.277
    ],
    "rows": 100,
    "error": null
@@ -262,9 +262,9 @@
   {
    "q": 26,
    "engine": "duckdb",
-   "best": 3.724,
+   "best": 3.501,
    "all": [
-    3.724
+    3.501
    ],
    "rows": 100,
    "error": null
@@ -272,9 +272,9 @@
   {
    "q": 27,
    "engine": "duckdb",
-   "best": 20.667,
+   "best": 21.188,
    "all": [
-    20.667
+    21.188
    ],
    "rows": 100,
    "error": null
@@ -282,9 +282,9 @@
   {
    "q": 28,
    "engine": "duckdb",
-   "best": 34.659,
+   "best": 33.761,
    "all": [
-    34.659
+    33.761
    ],
    "rows": 1,
    "error": null
@@ -292,9 +292,9 @@
   {
    "q": 29,
    "engine": "duckdb",
-   "best": 18.512,
+   "best": 17.536,
    "all": [
-    18.512
+    17.536
    ],
    "rows": 100,
    "error": null
@@ -302,9 +302,9 @@
   {
    "q": 30,
    "engine": "duckdb",
-   "best": 2.126,
+   "best": 2.227,
    "all": [
-    2.126
+    2.227
    ],
    "rows": 100,
    "error": null
@@ -312,9 +312,9 @@
   {
    "q": 31,
    "engine": "duckdb",
-   "best": 11.297,
+   "best": 11.862,
    "all": [
-    11.297
+    11.862
    ],
    "rows": 297,
    "error": null
@@ -322,9 +322,9 @@
   {
    "q": 32,
    "engine": "duckdb",
-   "best": 1.162,
+   "best": 1.232,
    "all": [
-    1.162
+    1.232
    ],
    "rows": 1,
    "error": null
@@ -332,9 +332,9 @@
   {
    "q": 33,
    "engine": "duckdb",
-   "best": 17.767,
+   "best": 17.428,
    "all": [
-    17.767
+    17.428
    ],
    "rows": 100,
    "error": null
@@ -342,9 +342,9 @@
   {
    "q": 34,
    "engine": "duckdb",
-   "best": 5.291,
+   "best": 5.319,
    "all": [
-    5.291
+    5.319
    ],
    "rows": 24231,
    "error": null
@@ -352,9 +352,9 @@
   {
    "q": 35,
    "engine": "duckdb",
-   "best": 10.542,
+   "best": 9.596,
    "all": [
-    10.542
+    9.596
    ],
    "rows": 100,
    "error": null
@@ -362,9 +362,9 @@
   {
    "q": 36,
    "engine": "duckdb",
-   "best": 20.174,
+   "best": 20.104,
    "all": [
-    20.174
+    20.104
    ],
    "rows": 100,
    "error": null
@@ -372,9 +372,9 @@
   {
    "q": 37,
    "engine": "duckdb",
-   "best": 4.902,
+   "best": 4.953,
    "all": [
-    4.902
+    4.953
    ],
    "rows": 4,
    "error": null
@@ -382,9 +382,9 @@
   {
    "q": 38,
    "engine": "duckdb",
-   "best": 10.228,
+   "best": 9.893,
    "all": [
-    10.228
+    9.893
    ],
    "rows": 1,
    "error": null
@@ -392,9 +392,9 @@
   {
    "q": 39,
    "engine": "duckdb",
-   "best": 5.004,
+   "best": 4.882,
    "all": [
-    5.004
+    4.882
    ],
    "rows": 14796,
    "error": null
@@ -402,9 +402,9 @@
   {
    "q": 40,
    "engine": "duckdb",
-   "best": 1.668,
+   "best": 1.845,
    "all": [
-    1.668
+    1.845
    ],
    "rows": 100,
    "error": null
@@ -412,9 +412,9 @@
   {
    "q": 41,
    "engine": "duckdb",
-   "best": 0.295,
+   "best": 0.391,
    "all": [
-    0.295
+    0.391
    ],
    "rows": 100,
    "error": null
@@ -422,9 +422,9 @@
   {
    "q": 42,
    "engine": "duckdb",
-   "best": 12.656,
+   "best": 13.118,
    "all": [
-    12.656
+    13.118
    ],
    "rows": 12,
    "error": null
@@ -432,9 +432,9 @@
   {
    "q": 43,
    "engine": "duckdb",
-   "best": 5.966,
+   "best": 5.898,
    "all": [
-    5.966
+    5.898
    ],
    "rows": 100,
    "error": null
@@ -442,9 +442,9 @@
   {
    "q": 44,
    "engine": "duckdb",
-   "best": 19.444,
+   "best": 14.07,
    "all": [
-    19.444
+    14.07
    ],
    "rows": 10,
    "error": null
@@ -452,9 +452,9 @@
   {
    "q": 45,
    "engine": "duckdb",
-   "best": 5.23,
+   "best": 5.141,
    "all": [
-    5.23
+    5.141
    ],
    "rows": 100,
    "error": null
@@ -462,9 +462,9 @@
   {
    "q": 46,
    "engine": "duckdb",
-   "best": 15.814,
+   "best": 15.071,
    "all": [
-    15.814
+    15.071
    ],
    "rows": 100,
    "error": null
@@ -472,9 +472,9 @@
   {
    "q": 47,
    "engine": "duckdb",
-   "best": 15.029,
+   "best": 14.538,
    "all": [
-    15.029
+    14.538
    ],
    "rows": 100,
    "error": null
@@ -482,9 +482,9 @@
   {
    "q": 48,
    "engine": "duckdb",
-   "best": 16.346,
+   "best": 18.205,
    "all": [
-    16.346
+    18.205
    ],
    "rows": 1,
    "error": null
@@ -492,9 +492,9 @@
   {
    "q": 49,
    "engine": "duckdb",
-   "best": 31.036,
+   "best": 30.956,
    "all": [
-    31.036
+    30.956
    ],
    "rows": 100,
    "error": null
@@ -502,9 +502,9 @@
   {
    "q": 50,
    "engine": "duckdb",
-   "best": 13.437,
+   "best": 12.54,
    "all": [
-    13.437
+    12.54
    ],
    "rows": 100,
    "error": null
@@ -512,9 +512,9 @@
   {
    "q": 51,
    "engine": "duckdb",
-   "best": 22.847,
+   "best": 21.609,
    "all": [
-    22.847
+    21.609
    ],
    "rows": 100,
    "error": null
@@ -522,9 +522,9 @@
   {
    "q": 52,
    "engine": "duckdb",
-   "best": 12.648,
+   "best": 12.59,
    "all": [
-    12.648
+    12.59
    ],
    "rows": 100,
    "error": null
@@ -532,9 +532,9 @@
   {
    "q": 53,
    "engine": "duckdb",
-   "best": 11.564,
+   "best": 11.828,
    "all": [
-    11.564
+    11.828
    ],
    "rows": 100,
    "error": null
@@ -542,9 +542,9 @@
   {
    "q": 54,
    "engine": "duckdb",
-   "best": 12.262,
+   "best": 12.497,
    "all": [
-    12.262
+    12.497
    ],
    "rows": 100,
    "error": null
@@ -552,9 +552,9 @@
   {
    "q": 55,
    "engine": "duckdb",
-   "best": 12.592,
+   "best": 13.037,
    "all": [
-    12.592
+    13.037
    ],
    "rows": 100,
    "error": null
@@ -562,9 +562,9 @@
   {
    "q": 56,
    "engine": "duckdb",
-   "best": 19.676,
+   "best": 17.904,
    "all": [
-    19.676
+    17.904
    ],
    "rows": 100,
    "error": null
@@ -572,9 +572,9 @@
   {
    "q": 57,
    "engine": "duckdb",
-   "best": 5.211,
+   "best": 4.798,
    "all": [
-    5.211
+    4.798
    ],
    "rows": 100,
    "error": null
@@ -582,9 +582,9 @@
   {
    "q": 58,
    "engine": "duckdb",
-   "best": 18.155,
+   "best": 16.956,
    "all": [
-    18.155
+    16.956
    ],
    "rows": 4,
    "error": null
@@ -592,9 +592,9 @@
   {
    "q": 59,
    "engine": "duckdb",
-   "best": 8.027,
+   "best": 7.836,
    "all": [
-    8.027
+    7.836
    ],
    "rows": 100,
    "error": null
@@ -602,9 +602,9 @@
   {
    "q": 60,
    "engine": "duckdb",
-   "best": 19.597,
+   "best": 18.06,
    "all": [
-    19.597
+    18.06
    ],
    "rows": 100,
    "error": null
@@ -612,9 +612,9 @@
   {
    "q": 61,
    "engine": "duckdb",
-   "best": 23.328,
+   "best": 19.638,
    "all": [
-    23.328
+    19.638
    ],
    "rows": 1,
    "error": null
@@ -622,9 +622,9 @@
   {
    "q": 62,
    "engine": "duckdb",
-   "best": 3.019,
+   "best": 4.17,
    "all": [
-    3.019
+    4.17
    ],
    "rows": 100,
    "error": null
@@ -632,9 +632,9 @@
   {
    "q": 63,
    "engine": "duckdb",
-   "best": 11.535,
+   "best": 11.589,
    "all": [
-    11.535
+    11.589
    ],
    "rows": 100,
    "error": null
@@ -642,9 +642,9 @@
   {
    "q": 64,
    "engine": "duckdb",
-   "best": 44.785,
+   "best": 42.859,
    "all": [
-    44.785
+    42.859
    ],
    "rows": 11492,
    "error": null
@@ -652,9 +652,9 @@
   {
    "q": 65,
    "engine": "duckdb",
-   "best": 26.318,
+   "best": 15.237,
    "all": [
-    26.318
+    15.237
    ],
    "rows": 100,
    "error": null
@@ -662,9 +662,9 @@
   {
    "q": 66,
    "engine": "duckdb",
-   "best": 7.391,
+   "best": 7.657,
    "all": [
-    7.391
+    7.657
    ],
    "rows": 20,
    "error": null
@@ -672,9 +672,9 @@
   {
    "q": 67,
    "engine": "duckdb",
-   "best": 247.876,
+   "best": 231.937,
    "all": [
-    247.876
+    231.937
    ],
    "rows": 100,
    "error": null
@@ -682,9 +682,9 @@
   {
    "q": 68,
    "engine": "duckdb",
-   "best": 23.379,
+   "best": 22.126,
    "all": [
-    23.379
+    22.126
    ],
    "rows": 100,
    "error": null
@@ -692,9 +692,9 @@
   {
    "q": 69,
    "engine": "duckdb",
-   "best": 6.826,
+   "best": 6.541,
    "all": [
-    6.826
+    6.541
    ],
    "rows": 100,
    "error": null
@@ -702,9 +702,9 @@
   {
    "q": 70,
    "engine": "duckdb",
-   "best": 11.114,
+   "best": 9.431,
    "all": [
-    11.114
+    9.431
    ],
    "rows": 52,
    "error": null
@@ -712,9 +712,9 @@
   {
    "q": 71,
    "engine": "duckdb",
-   "best": 18.679,
+   "best": 19.311,
    "all": [
-    18.679
+    19.311
    ],
    "rows": 209234,
    "error": null
@@ -722,9 +722,9 @@
   {
    "q": 72,
    "engine": "duckdb",
-   "best": 15.737,
+   "best": 16.041,
    "all": [
-    15.737
+    16.041
    ],
    "rows": 100,
    "error": null
@@ -732,9 +732,9 @@
   {
    "q": 73,
    "engine": "duckdb",
-   "best": 6.584,
+   "best": 5.954,
    "all": [
-    6.584
+    5.954
    ],
    "rows": 589,
    "error": null
@@ -742,9 +742,9 @@
   {
    "q": 74,
    "engine": "duckdb",
-   "best": 12.967,
+   "best": 13.144,
    "all": [
-    12.967
+    13.144
    ],
    "rows": 100,
    "error": null
@@ -752,9 +752,9 @@
   {
    "q": 75,
    "engine": "duckdb",
-   "best": 31.549,
+   "best": 30.832,
    "all": [
-    31.549
+    30.832
    ],
    "rows": 30,
    "error": null
@@ -762,9 +762,9 @@
   {
    "q": 76,
    "engine": "duckdb",
-   "best": 25.228,
+   "best": 25.954,
    "all": [
-    25.228
+    25.954
    ],
    "rows": 100,
    "error": null
@@ -772,9 +772,9 @@
   {
    "q": 77,
    "engine": "duckdb",
-   "best": 23.281,
+   "best": 22.09,
    "all": [
-    23.281
+    22.09
    ],
    "rows": 100,
    "error": null
@@ -782,9 +782,9 @@
   {
    "q": 78,
    "engine": "duckdb",
-   "best": 48.396,
+   "best": 45.481,
    "all": [
-    48.396
+    45.481
    ],
    "rows": 100,
    "error": null
@@ -792,9 +792,9 @@
   {
    "q": 79,
    "engine": "duckdb",
-   "best": 14.923,
+   "best": 13.928,
    "all": [
-    14.923
+    13.928
    ],
    "rows": 100,
    "error": null
@@ -802,9 +802,9 @@
   {
    "q": 80,
    "engine": "duckdb",
-   "best": 34.251,
+   "best": 33.908,
    "all": [
-    34.251
+    33.908
    ],
    "rows": 100,
    "error": null
@@ -812,9 +812,9 @@
   {
    "q": 81,
    "engine": "duckdb",
-   "best": 2.56,
+   "best": 2.781,
    "all": [
-    2.56
+    2.781
    ],
    "rows": 100,
    "error": null
@@ -822,9 +822,9 @@
   {
    "q": 82,
    "engine": "duckdb",
-   "best": 8.047,
+   "best": 8.291,
    "all": [
-    8.047
+    8.291
    ],
    "rows": 24,
    "error": null
@@ -832,9 +832,9 @@
   {
    "q": 83,
    "engine": "duckdb",
-   "best": 4.023,
+   "best": 3.567,
    "all": [
-    4.023
+    3.567
    ],
    "rows": 100,
    "error": null
@@ -842,9 +842,9 @@
   {
    "q": 84,
    "engine": "duckdb",
-   "best": 2.94,
+   "best": 2.686,
    "all": [
-    2.94
+    2.686
    ],
    "rows": 100,
    "error": null
@@ -852,9 +852,9 @@
   {
    "q": 85,
    "engine": "duckdb",
-   "best": 8.281,
+   "best": 8.279,
    "all": [
-    8.281
+    8.279
    ],
    "rows": 64,
    "error": null
@@ -862,9 +862,9 @@
   {
    "q": 86,
    "engine": "duckdb",
-   "best": 4.048,
+   "best": 4.668,
    "all": [
-    4.048
+    4.668
    ],
    "rows": 100,
    "error": null
@@ -872,9 +872,9 @@
   {
    "q": 87,
    "engine": "duckdb",
-   "best": 11.059,
+   "best": 11.34,
    "all": [
-    11.059
+    11.34
    ],
    "rows": 1,
    "error": null
@@ -882,9 +882,9 @@
   {
    "q": 88,
    "engine": "duckdb",
-   "best": 20.332,
+   "best": 4.012,
    "all": [
-    20.332
+    4.012
    ],
    "rows": 1,
    "error": null
@@ -892,9 +892,9 @@
   {
    "q": 89,
    "engine": "duckdb",
-   "best": 11.951,
+   "best": 12.571,
    "all": [
-    11.951
+    12.571
    ],
    "rows": 100,
    "error": null
@@ -902,9 +902,9 @@
   {
    "q": 90,
    "engine": "duckdb",
-   "best": 3.055,
+   "best": 2.283,
    "all": [
-    3.055
+    2.283
    ],
    "rows": 1,
    "error": null
@@ -912,9 +912,9 @@
   {
    "q": 91,
    "engine": "duckdb",
-   "best": 2.374,
+   "best": 2.754,
    "all": [
-    2.374
+    2.754
    ],
    "rows": 42,
    "error": null
@@ -922,9 +922,9 @@
   {
    "q": 92,
    "engine": "duckdb",
-   "best": 4.939,
+   "best": 4.125,
    "all": [
-    4.939
+    4.125
    ],
    "rows": 1,
    "error": null
@@ -932,9 +932,9 @@
   {
    "q": 93,
    "engine": "duckdb",
-   "best": 16.649,
+   "best": 15.502,
    "all": [
-    16.649
+    15.502
    ],
    "rows": 100,
    "error": null
@@ -942,9 +942,9 @@
   {
    "q": 94,
    "engine": "duckdb",
-   "best": 7.018,
+   "best": 6.536,
    "all": [
-    7.018
+    6.536
    ],
    "rows": 1,
    "error": null
@@ -952,9 +952,9 @@
   {
    "q": 95,
    "engine": "duckdb",
-   "best": 27.604,
+   "best": 13.195,
    "all": [
-    27.604
+    13.195
    ],
    "rows": 1,
    "error": null
@@ -962,9 +962,9 @@
   {
    "q": 96,
    "engine": "duckdb",
-   "best": 3.77,
+   "best": 3.525,
    "all": [
-    3.77
+    3.525
    ],
    "rows": 1,
    "error": null
@@ -972,9 +972,9 @@
   {
    "q": 97,
    "engine": "duckdb",
-   "best": 14.549,
+   "best": 14.538,
    "all": [
-    14.549
+    14.538
    ],
    "rows": 1,
    "error": null
@@ -982,9 +982,9 @@
   {
    "q": 98,
    "engine": "duckdb",
-   "best": 13.177,
+   "best": 13.744,
    "all": [
-    13.177
+    13.744
    ],
    "rows": 45075,
    "error": null
@@ -992,9 +992,9 @@
   {
    "q": 99,
    "engine": "duckdb",
-   "best": 2.919,
+   "best": 2.929,
    "all": [
-    2.919
+    2.929
    ],
    "rows": 100,
    "error": null
@@ -1002,7 +1002,7 @@
  ],
  "extra": {},
  "misc": [
-  "DUCKDB_VERSION=2.0.1 WAREHOUSE=s3://amzn-s3-demo-bucket/tpcds/warehouse_sf1000 REPEAT=1 TIMEOUT=1800 SETTINGS=default EFFECTIVE=memory_limit:99.0 GiB;max_temp:90% of available disk space;threads:32"
+  "DUCKDB_VERSION=2.0.1 GLUE_DATABASE=tpcds_sf1000 REPEAT=1 TIMEOUT=1800"
  ],
  "repeat": "1",
  "timeout": "1800"

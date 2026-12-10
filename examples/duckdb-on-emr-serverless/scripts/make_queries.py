@@ -6,6 +6,8 @@
 Spark SQL gets the same text, except double-quoted column aliases become backticks
 (queries 16, 32, 50, 62, 92, 94, 95 and 99).
 
+Optional: the published query files are committed in ../queries. This script reproduces them exactly (0 differences)
+only with duckdb==1.4.4; with DuckDB 2.0.x it writes different text for 20 of the 99 queries.
 Usage: python3 make_queries.py [output_dir]
 Needs internet once, to INSTALL the tpcds extension.
 """

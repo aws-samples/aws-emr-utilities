@@ -1,15 +1,15 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: MIT-0
-"""TPC-DS on DuckDB 2.0.1: run the 99 queries against Apache Iceberg tables on S3.
+"""TPC-DS on DuckDB 2.0.1: run the 99 queries against Apache Iceberg tables registered in the AWS Glue Data Catalog.
 
 Methodology (same spirit as the single-table benchmark):
 - A fresh DuckDB connection for every timed run, so no cache carries over between runs.
 - REPEAT timed runs per query, report the best.
-- Time covers execute + fetchall (Iceberg metadata reads from S3 included).
+- Time covers execute + fetchall (Iceberg metadata reads through Glue and S3 included).
 - Per-run timeout; queries that fail or time out are recorded, not retried.
 - Extensions are pre-bundled in the venv (no runtime INSTALL).
 
-Args: <s3_warehouse> <s3_queries_json> [repeat=2] [timeout_s=900] [only=1,2,3]
+Args: <aws_account_id> <glue_database> <s3_queries_json> [repeat=2] [timeout_s=900] [only=1,2,3]
 Each query prints one TPCDS_Q={...} line so partial results survive a failed job.
 """
 import json
@@ -29,11 +29,12 @@ def _safe(v):
         raise SystemExit(f"Unexpected characters in argument: {v!r}")
     return v
 
-WH = _safe(sys.argv[1].rstrip("/"))
-QFILE = sys.argv[2]
-REPEAT = int(sys.argv[3]) if len(sys.argv) > 3 else 2
-TIMEOUT = int(sys.argv[4]) if len(sys.argv) > 4 else 900
-ONLY = [int(x) for x in sys.argv[5].split(",")] if len(sys.argv) > 5 and sys.argv[5] else None
+ACCOUNT = _safe(sys.argv[1])
+DB = _safe(sys.argv[2])
+QFILE = sys.argv[3]
+REPEAT = int(sys.argv[4]) if len(sys.argv) > 4 else 2
+TIMEOUT = int(sys.argv[5]) if len(sys.argv) > 5 else 900
+ONLY = [int(x) for x in sys.argv[6].split(",")] if len(sys.argv) > 6 and sys.argv[6] else None
 EXT_DIR = os.path.join(os.getcwd(), "environment", "duckdb_extensions")
 TABLES = ["call_center", "catalog_page", "catalog_returns", "catalog_sales", "customer",
           "customer_address", "customer_demographics", "date_dim", "household_demographics",
@@ -47,8 +48,9 @@ def fresh_con():
     for e in ("httpfs", "aws", "avro", "iceberg"):
         con.load_extension(e)
     con.execute("CREATE OR REPLACE SECRET (TYPE s3, PROVIDER credential_chain);")
+    con.execute(f"ATTACH '{ACCOUNT}' AS glue_catalog (TYPE iceberg, ENDPOINT_TYPE 'glue');")
     for t in TABLES:
-        con.sql("SELECT * FROM iceberg_scan(?)", params=[f"{WH}/tpcds/{t}"]).create_view(t)
+        con.execute(f'CREATE VIEW "{t}" AS SELECT * FROM glue_catalog."{DB}"."{t}"')
     return con
 
 
@@ -79,7 +81,7 @@ def run_once(sql):
 
 def main():
     queries = load_queries()
-    print(f"DUCKDB_VERSION={duckdb.__version__} WAREHOUSE={WH} REPEAT={REPEAT} TIMEOUT={TIMEOUT}", flush=True)
+    print(f"DUCKDB_VERSION={duckdb.__version__} GLUE_DATABASE={DB} REPEAT={REPEAT} TIMEOUT={TIMEOUT}", flush=True)
     for nr in sorted(queries):
         if ONLY and nr not in ONLY:
             continue

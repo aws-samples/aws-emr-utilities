@@ -2,19 +2,19 @@
  "label": "spark-sf100-8",
  "state": "SUCCESS",
  "details": "",
- "duration_s": 2273,
+ "duration_s": 2035,
  "billed": {
-  "vCPUHour": 6.25,
-  "memoryGBHour": 25.632,
-  "storageGBHour": 0.0
+  "vCPUHour": 5.626,
+  "memoryGBHour": 23.068,
+  "storageGBHour": 89.889
  },
  "queries": [
   {
    "q": 1,
    "engine": "spark",
-   "best": 18.776,
+   "best": 18.611,
    "all": [
-    18.776
+    18.611
    ],
    "rows": 100,
    "error": null
@@ -22,9 +22,9 @@
   {
    "q": 2,
    "engine": "spark",
-   "best": 19.23,
+   "best": 18.478,
    "all": [
-    19.23
+    18.478
    ],
    "rows": 2513,
    "error": null
@@ -32,9 +32,9 @@
   {
    "q": 3,
    "engine": "spark",
-   "best": 10.498,
+   "best": 9.408,
    "all": [
-    10.498
+    9.408
    ],
    "rows": 100,
    "error": null
@@ -42,9 +42,9 @@
   {
    "q": 4,
    "engine": "spark",
-   "best": 77.176,
+   "best": 73.524,
    "all": [
-    77.176
+    73.524
    ],
    "rows": 100,
    "error": null
@@ -52,9 +52,9 @@
   {
    "q": 5,
    "engine": "spark",
-   "best": 33.573,
+   "best": 31.905,
    "all": [
-    33.573
+    31.905
    ],
    "rows": 100,
    "error": null
@@ -62,9 +62,9 @@
   {
    "q": 6,
    "engine": "spark",
-   "best": 23.146,
+   "best": 22.7,
    "all": [
-    23.146
+    22.7
    ],
    "rows": 52,
    "error": null
@@ -72,9 +72,9 @@
   {
    "q": 7,
    "engine": "spark",
-   "best": 17.924,
+   "best": 17.393,
    "all": [
-    17.924
+    17.393
    ],
    "rows": 100,
    "error": null
@@ -82,9 +82,9 @@
   {
    "q": 8,
    "engine": "spark",
-   "best": 10.466,
+   "best": 9.844,
    "all": [
-    10.466
+    9.844
    ],
    "rows": 10,
    "error": null
@@ -92,9 +92,9 @@
   {
    "q": 9,
    "engine": "spark",
-   "best": 12.86,
+   "best": 12.095,
    "all": [
-    12.86
+    12.095
    ],
    "rows": 1,
    "error": null
@@ -102,9 +102,9 @@
   {
    "q": 10,
    "engine": "spark",
-   "best": 13.627,
+   "best": 11.762,
    "all": [
-    13.627
+    11.762
    ],
    "rows": 100,
    "error": null
@@ -112,9 +112,9 @@
   {
    "q": 11,
    "engine": "spark",
-   "best": 40.517,
+   "best": 40.487,
    "all": [
-    40.517
+    40.487
    ],
    "rows": 100,
    "error": null
@@ -122,9 +122,9 @@
   {
    "q": 12,
    "engine": "spark",
-   "best": 5.068,
+   "best": 5.038,
    "all": [
-    5.068
+    5.038
    ],
    "rows": 100,
    "error": null
@@ -132,9 +132,9 @@
   {
    "q": 13,
    "engine": "spark",
-   "best": 25.517,
+   "best": 21.539,
    "all": [
-    25.517
+    21.539
    ],
    "rows": 1,
    "error": null
@@ -142,9 +142,9 @@
   {
    "q": 14,
    "engine": "spark",
-   "best": 58.014,
+   "best": 49.844,
    "all": [
-    58.014
+    49.844
    ],
    "rows": 100,
    "error": null
@@ -152,9 +152,9 @@
   {
    "q": 15,
    "engine": "spark",
-   "best": 22.706,
+   "best": 20.974,
    "all": [
-    22.706
+    20.974
    ],
    "rows": 100,
    "error": null
@@ -162,9 +162,9 @@
   {
    "q": 16,
    "engine": "spark",
-   "best": 23.558,
+   "best": 20.094,
    "all": [
-    23.558
+    20.094
    ],
    "rows": 1,
    "error": null
@@ -172,9 +172,9 @@
   {
    "q": 17,
    "engine": "spark",
-   "best": 38.529,
+   "best": 36.551,
    "all": [
-    38.529
+    36.551
    ],
    "rows": 37,
    "error": null
@@ -182,9 +182,9 @@
   {
    "q": 18,
    "engine": "spark",
-   "best": 17.476,
+   "best": 16.93,
    "all": [
-    17.476
+    16.93
    ],
    "rows": 100,
    "error": null
@@ -192,9 +192,9 @@
   {
    "q": 19,
    "engine": "spark",
-   "best": 12.928,
+   "best": 11.622,
    "all": [
-    12.928
+    11.622
    ],
    "rows": 100,
    "error": null
@@ -202,9 +202,9 @@
   {
    "q": 20,
    "engine": "spark",
-   "best": 6.721,
+   "best": 5.37,
    "all": [
-    6.721
+    5.37
    ],
    "rows": 100,
    "error": null
@@ -212,9 +212,9 @@
   {
    "q": 21,
    "engine": "spark",
-   "best": 11.962,
+   "best": 11.62,
    "all": [
-    11.962
+    11.62
    ],
    "rows": 100,
    "error": null
@@ -222,9 +222,9 @@
   {
    "q": 22,
    "engine": "spark",
-   "best": 16.89,
+   "best": 16.976,
    "all": [
-    16.89
+    16.976
    ],
    "rows": 100,
    "error": null
@@ -232,9 +232,9 @@
   {
    "q": 23,
    "engine": "spark",
-   "best": 82.001,
+   "best": 74.783,
    "all": [
-    82.001
+    74.783
    ],
    "rows": 100,
    "error": null
@@ -242,9 +242,9 @@
   {
    "q": 24,
    "engine": "spark",
-   "best": 30.104,
+   "best": 29.029,
    "all": [
-    30.104
+    29.029
    ],
    "rows": 40,
    "error": null
@@ -252,9 +252,9 @@
   {
    "q": 25,
    "engine": "spark",
-   "best": 40.535,
+   "best": 36.976,
    "all": [
-    40.535
+    36.976
    ],
    "rows": 14,
    "error": null
@@ -262,9 +262,9 @@
   {
    "q": 26,
    "engine": "spark",
-   "best": 11.7,
+   "best": 11.275,
    "all": [
-    11.7
+    11.275
    ],
    "rows": 100,
    "error": null
@@ -272,9 +272,9 @@
   {
    "q": 27,
    "engine": "spark",
-   "best": 48.882,
+   "best": 43.069,
    "all": [
-    48.882
+    43.069
    ],
    "rows": 100,
    "error": null
@@ -282,9 +282,9 @@
   {
    "q": 28,
    "engine": "spark",
-   "best": 27.346,
+   "best": 24.633,
    "all": [
-    27.346
+    24.633
    ],
    "rows": 1,
    "error": null
@@ -292,9 +292,9 @@
   {
    "q": 29,
    "engine": "spark",
-   "best": 36.852,
+   "best": 35.977,
    "all": [
-    36.852
+    35.977
    ],
    "rows": 62,
    "error": null
@@ -302,9 +302,9 @@
   {
    "q": 30,
    "engine": "spark",
-   "best": 6.501,
+   "best": 5.823,
    "all": [
-    6.501
+    5.823
    ],
    "rows": 100,
    "error": null
@@ -312,9 +312,9 @@
   {
    "q": 31,
    "engine": "spark",
-   "best": 30.452,
+   "best": 28.139,
    "all": [
-    30.452
+    28.139
    ],
    "rows": 275,
    "error": null
@@ -322,9 +322,9 @@
   {
    "q": 32,
    "engine": "spark",
-   "best": 10.615,
+   "best": 8.946,
    "all": [
-    10.615
+    8.946
    ],
    "rows": 1,
    "error": null
@@ -332,9 +332,9 @@
   {
    "q": 33,
    "engine": "spark",
-   "best": 19.586,
+   "best": 16.958,
    "all": [
-    19.586
+    16.958
    ],
    "rows": 100,
    "error": null
@@ -342,9 +342,9 @@
   {
    "q": 34,
    "engine": "spark",
-   "best": 11.905,
+   "best": 10.334,
    "all": [
-    11.905
+    10.334
    ],
    "rows": 5774,
    "error": null
@@ -352,9 +352,9 @@
   {
    "q": 35,
    "engine": "spark",
-   "best": 14.631,
+   "best": 11.291,
    "all": [
-    14.631
+    11.291
    ],
    "rows": 100,
    "error": null
@@ -362,9 +362,9 @@
   {
    "q": 36,
    "engine": "spark",
-   "best": 14.57,
+   "best": 11.706,
    "all": [
-    14.57
+    11.706
    ],
    "rows": 100,
    "error": null
@@ -372,9 +372,9 @@
   {
    "q": 37,
    "engine": "spark",
-   "best": 13.954,
+   "best": 12.213,
    "all": [
-    13.954
+    12.213
    ],
    "rows": 3,
    "error": null
@@ -382,9 +382,9 @@
   {
    "q": 38,
    "engine": "spark",
-   "best": 17.722,
+   "best": 16.902,
    "all": [
-    17.722
+    16.902
    ],
    "rows": 1,
    "error": null
@@ -392,9 +392,9 @@
   {
    "q": 39,
    "engine": "spark",
-   "best": 18.768,
+   "best": 18.931,
    "all": [
-    18.768
+    18.931
    ],
    "rows": 7367,
    "error": null
@@ -402,9 +402,9 @@
   {
    "q": 40,
    "engine": "spark",
-   "best": 30.659,
+   "best": 30.574,
    "all": [
-    30.659
+    30.574
    ],
    "rows": 100,
    "error": null
@@ -412,9 +412,9 @@
   {
    "q": 41,
    "engine": "spark",
-   "best": 2.01,
+   "best": 1.451,
    "all": [
-    2.01
+    1.451
    ],
    "rows": 100,
    "error": null
@@ -422,9 +422,9 @@
   {
    "q": 42,
    "engine": "spark",
-   "best": 8.408,
+   "best": 7.291,
    "all": [
-    8.408
+    7.291
    ],
    "rows": 11,
    "error": null
@@ -432,9 +432,9 @@
   {
    "q": 43,
    "engine": "spark",
-   "best": 9.293,
+   "best": 8.918,
    "all": [
-    9.293
+    8.918
    ],
    "rows": 100,
    "error": null
@@ -442,9 +442,9 @@
   {
    "q": 44,
    "engine": "spark",
-   "best": 10.457,
+   "best": 9.443,
    "all": [
-    10.457
+    9.443
    ],
    "rows": 10,
    "error": null
@@ -452,9 +452,9 @@
   {
    "q": 45,
    "engine": "spark",
-   "best": 12.348,
+   "best": 11.264,
    "all": [
-    12.348
+    11.264
    ],
    "rows": 100,
    "error": null
@@ -462,9 +462,9 @@
   {
    "q": 46,
    "engine": "spark",
-   "best": 17.952,
+   "best": 16.147,
    "all": [
-    17.952
+    16.147
    ],
    "rows": 100,
    "error": null
@@ -472,9 +472,9 @@
   {
    "q": 47,
    "engine": "spark",
-   "best": 21.876,
+   "best": 19.646,
    "all": [
-    21.876
+    19.646
    ],
    "rows": 100,
    "error": null
@@ -482,9 +482,9 @@
   {
    "q": 48,
    "engine": "spark",
-   "best": 24.484,
+   "best": 22.293,
    "all": [
-    24.484
+    22.293
    ],
    "rows": 1,
    "error": null
@@ -492,9 +492,9 @@
   {
    "q": 49,
    "engine": "spark",
-   "best": 32.601,
+   "best": 29.122,
    "all": [
-    32.601
+    29.122
    ],
    "rows": 100,
    "error": null
@@ -502,9 +502,9 @@
   {
    "q": 50,
    "engine": "spark",
-   "best": 48.705,
+   "best": 26.093,
    "all": [
-    48.705
+    26.093
    ],
    "rows": 100,
    "error": null
@@ -512,9 +512,9 @@
   {
    "q": 51,
    "engine": "spark",
-   "best": 49.209,
+   "best": 45.767,
    "all": [
-    49.209
+    45.767
    ],
    "rows": 100,
    "error": null
@@ -522,9 +522,9 @@
   {
    "q": 52,
    "engine": "spark",
-   "best": 9.406,
+   "best": 7.837,
    "all": [
-    9.406
+    7.837
    ],
    "rows": 100,
    "error": null
@@ -532,9 +532,9 @@
   {
    "q": 53,
    "engine": "spark",
-   "best": 11.394,
+   "best": 10.352,
    "all": [
-    11.394
+    10.352
    ],
    "rows": 100,
    "error": null
@@ -542,9 +542,9 @@
   {
    "q": 54,
    "engine": "spark",
-   "best": 17.272,
+   "best": 15.853,
    "all": [
-    17.272
+    15.853
    ],
    "rows": 100,
    "error": null
@@ -552,9 +552,9 @@
   {
    "q": 55,
    "engine": "spark",
-   "best": 7.951,
+   "best": 7.509,
    "all": [
-    7.951
+    7.509
    ],
    "rows": 100,
    "error": null
@@ -562,9 +562,9 @@
   {
    "q": 56,
    "engine": "spark",
-   "best": 18.72,
+   "best": 16.585,
    "all": [
-    18.72
+    16.585
    ],
    "rows": 100,
    "error": null
@@ -572,9 +572,9 @@
   {
    "q": 57,
    "engine": "spark",
-   "best": 13.747,
+   "best": 12.289,
    "all": [
-    13.747
+    12.289
    ],
    "rows": 100,
    "error": null
@@ -582,9 +582,9 @@
   {
    "q": 58,
    "engine": "spark",
-   "best": 16.203,
+   "best": 14.516,
    "all": [
-    16.203
+    14.516
    ],
    "rows": 100,
    "error": null
@@ -592,9 +592,9 @@
   {
    "q": 59,
    "engine": "spark",
-   "best": 21.627,
+   "best": 19.809,
    "all": [
-    21.627
+    19.809
    ],
    "rows": 100,
    "error": null
@@ -602,9 +602,9 @@
   {
    "q": 60,
    "engine": "spark",
-   "best": 19.146,
+   "best": 20.227,
    "all": [
-    19.146
+    20.227
    ],
    "rows": 100,
    "error": null
@@ -612,9 +612,9 @@
   {
    "q": 61,
    "engine": "spark",
-   "best": 22.895,
+   "best": 21.219,
    "all": [
-    22.895
+    21.219
    ],
    "rows": 1,
    "error": null
@@ -622,9 +622,9 @@
   {
    "q": 62,
    "engine": "spark",
-   "best": 4.98,
+   "best": 4.321,
    "all": [
-    4.98
+    4.321
    ],
    "rows": 100,
    "error": null
@@ -632,9 +632,9 @@
   {
    "q": 63,
    "engine": "spark",
-   "best": 10.695,
+   "best": 10.026,
    "all": [
-    10.695
+    10.026
    ],
    "rows": 100,
    "error": null
@@ -642,9 +642,9 @@
   {
    "q": 64,
    "engine": "spark",
-   "best": 42.743,
+   "best": 36.625,
    "all": [
-    42.743
+    36.625
    ],
    "rows": 466,
    "error": null
@@ -652,9 +652,9 @@
   {
    "q": 65,
    "engine": "spark",
-   "best": 18.861,
+   "best": 18.702,
    "all": [
-    18.861
+    18.702
    ],
    "rows": 100,
    "error": null
@@ -662,9 +662,9 @@
   {
    "q": 66,
    "engine": "spark",
-   "best": 16.998,
+   "best": 15.326,
    "all": [
-    16.998
+    15.326
    ],
    "rows": 15,
    "error": null
@@ -672,9 +672,9 @@
   {
    "q": 67,
    "engine": "spark",
-   "best": 112.8,
+   "best": 109.948,
    "all": [
-    112.8
+    109.948
    ],
    "rows": 100,
    "error": null
@@ -682,9 +682,9 @@
   {
    "q": 68,
    "engine": "spark",
-   "best": 21.669,
+   "best": 18.562,
    "all": [
-    21.669
+    18.562
    ],
    "rows": 100,
    "error": null
@@ -692,9 +692,9 @@
   {
    "q": 69,
    "engine": "spark",
-   "best": 12.134,
+   "best": 10.982,
    "all": [
-    12.134
+    10.982
    ],
    "rows": 100,
    "error": null
@@ -702,9 +702,9 @@
   {
    "q": 70,
    "engine": "spark",
-   "best": 15.444,
+   "best": 13.34,
    "all": [
-    15.444
+    13.34
    ],
    "rows": 20,
    "error": null
@@ -712,9 +712,9 @@
   {
    "q": 71,
    "engine": "spark",
-   "best": 17.409,
+   "best": 16.071,
    "all": [
-    17.409
+    16.071
    ],
    "rows": 59606,
    "error": null
@@ -722,9 +722,9 @@
   {
    "q": 72,
    "engine": "spark",
-   "best": 51.746,
+   "best": 51.744,
    "all": [
-    51.746
+    51.744
    ],
    "rows": 100,
    "error": null
@@ -732,9 +732,9 @@
   {
    "q": 73,
    "engine": "spark",
-   "best": 10.927,
+   "best": 10.124,
    "all": [
-    10.927
+    10.124
    ],
    "rows": 111,
    "error": null
@@ -742,9 +742,9 @@
   {
    "q": 74,
    "engine": "spark",
-   "best": 29.596,
+   "best": 25.566,
    "all": [
-    29.596
+    25.566
    ],
    "rows": 100,
    "error": null
@@ -752,9 +752,9 @@
   {
    "q": 75,
    "engine": "spark",
-   "best": 68.203,
+   "best": 59.597,
    "all": [
-    68.203
+    59.597
    ],
    "rows": 100,
    "error": null
@@ -762,9 +762,9 @@
   {
    "q": 76,
    "engine": "spark",
-   "best": 18.65,
+   "best": 17.149,
    "all": [
-    18.65
+    17.149
    ],
    "rows": 100,
    "error": null
@@ -772,9 +772,9 @@
   {
    "q": 77,
    "engine": "spark",
-   "best": 26.017,
+   "best": 22.857,
    "all": [
-    26.017
+    22.857
    ],
    "rows": 100,
    "error": null
@@ -782,9 +782,9 @@
   {
    "q": 78,
    "engine": "spark",
-   "best": 77.628,
+   "best": 74.082,
    "all": [
-    77.628
+    74.082
    ],
    "rows": 100,
    "error": null
@@ -792,9 +792,9 @@
   {
    "q": 79,
    "engine": "spark",
-   "best": 19.626,
+   "best": 16.719,
    "all": [
-    19.626
+    16.719
    ],
    "rows": 100,
    "error": null
@@ -802,9 +802,9 @@
   {
    "q": 80,
    "engine": "spark",
-   "best": 43.887,
+   "best": 39.184,
    "all": [
-    43.887
+    39.184
    ],
    "rows": 100,
    "error": null
@@ -812,9 +812,9 @@
   {
    "q": 81,
    "engine": "spark",
-   "best": 8.586,
+   "best": 7.438,
    "all": [
-    8.586
+    7.438
    ],
    "rows": 100,
    "error": null
@@ -822,9 +822,9 @@
   {
    "q": 82,
    "engine": "spark",
-   "best": 20.212,
+   "best": 14.339,
    "all": [
-    20.212
+    14.339
    ],
    "rows": 14,
    "error": null
@@ -832,9 +832,9 @@
   {
    "q": 83,
    "engine": "spark",
-   "best": 8.229,
+   "best": 6.341,
    "all": [
-    8.229
+    6.341
    ],
    "rows": 100,
    "error": null
@@ -842,9 +842,9 @@
   {
    "q": 84,
    "engine": "spark",
-   "best": 6.332,
+   "best": 4.315,
    "all": [
-    6.332
+    4.315
    ],
    "rows": 100,
    "error": null
@@ -852,9 +852,9 @@
   {
    "q": 85,
    "engine": "spark",
-   "best": 13.725,
+   "best": 11.783,
    "all": [
-    13.725
+    11.783
    ],
    "rows": 62,
    "error": null
@@ -862,9 +862,9 @@
   {
    "q": 86,
    "engine": "spark",
-   "best": 4.109,
+   "best": 3.593,
    "all": [
-    4.109
+    3.593
    ],
    "rows": 100,
    "error": null
@@ -872,9 +872,9 @@
   {
    "q": 87,
    "engine": "spark",
-   "best": 18.306,
+   "best": 15.968,
    "all": [
-    18.306
+    15.968
    ],
    "rows": 1,
    "error": null
@@ -882,9 +882,9 @@
   {
    "q": 88,
    "engine": "spark",
-   "best": 8.732,
+   "best": 7.778,
    "all": [
-    8.732
+    7.778
    ],
    "rows": 1,
    "error": null
@@ -892,9 +892,9 @@
   {
    "q": 89,
    "engine": "spark",
-   "best": 12.431,
+   "best": 11.128,
    "all": [
-    12.431
+    11.128
    ],
    "rows": 100,
    "error": null
@@ -902,9 +902,9 @@
   {
    "q": 90,
    "engine": "spark",
-   "best": 3.725,
+   "best": 2.999,
    "all": [
-    3.725
+    2.999
    ],
    "rows": 1,
    "error": null
@@ -912,9 +912,9 @@
   {
    "q": 91,
    "engine": "spark",
-   "best": 5.422,
+   "best": 3.888,
    "all": [
-    5.422
+    3.888
    ],
    "rows": 30,
    "error": null
@@ -922,9 +922,9 @@
   {
    "q": 92,
    "engine": "spark",
-   "best": 5.143,
+   "best": 4.809,
    "all": [
-    5.143
+    4.809
    ],
    "rows": 1,
    "error": null
@@ -932,9 +932,9 @@
   {
    "q": 93,
    "engine": "spark",
-   "best": 21.275,
+   "best": 20.347,
    "all": [
-    21.275
+    20.347
    ],
    "rows": 100,
    "error": null
@@ -942,9 +942,9 @@
   {
    "q": 94,
    "engine": "spark",
-   "best": 12.042,
+   "best": 10.236,
    "all": [
-    12.042
+    10.236
    ],
    "rows": 1,
    "error": null
@@ -952,9 +952,9 @@
   {
    "q": 95,
    "engine": "spark",
-   "best": 16.438,
+   "best": 11.594,
    "all": [
-    16.438
+    11.594
    ],
    "rows": 1,
    "error": null
@@ -962,9 +962,9 @@
   {
    "q": 96,
    "engine": "spark",
-   "best": 6.502,
+   "best": 5.24,
    "all": [
-    6.502
+    5.24
    ],
    "rows": 1,
    "error": null
@@ -972,9 +972,9 @@
   {
    "q": 97,
    "engine": "spark",
-   "best": 22.182,
+   "best": 20.648,
    "all": [
-    22.182
+    20.648
    ],
    "rows": 1,
    "error": null
@@ -982,9 +982,9 @@
   {
    "q": 98,
    "engine": "spark",
-   "best": 10.026,
+   "best": 8.888,
    "all": [
-    10.026
+    8.888
    ],
    "rows": 30579,
    "error": null
@@ -992,9 +992,9 @@
   {
    "q": 99,
    "engine": "spark",
-   "best": 7.595,
+   "best": 6.639,
    "all": [
-    7.595
+    6.639
    ],
    "rows": 100,
    "error": null
@@ -1002,7 +1002,7 @@
  ],
  "extra": {},
  "misc": [
-  "SPARK_VERSION=3.5.8-amzn-0 WAREHOUSE=s3://amzn-s3-demo-bucket/tpcds/warehouse_sf100 REPEAT=1 TIMEOUT=900"
+  "SPARK_VERSION=4.1.3-amzn-0-amzn.20261107222304 GLUE_DATABASE=tpcds_sf100 REPEAT=1 TIMEOUT=900"
  ],
  "repeat": "1",
  "timeout": "900"
