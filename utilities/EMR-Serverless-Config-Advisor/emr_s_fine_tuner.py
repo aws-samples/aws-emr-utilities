@@ -349,8 +349,8 @@ def _compute_exec_limits(input_gb: float, vcpu: int, partitions: int = 0,
 # Serverless storage limits:
 # - AWS documents a per-job-run limit on shuffle, spill and disk caching
 #   combined: 1 TB on releases/Regions with the raised limit, 200 GB on the
-#   base limit. The advisor gates on 1 TB. Disk caching is not extracted, so the
-#   footprint counted here is cumulative shuffle written + disk spill.
+#   base limit. The advisor gates on 1 TB of cumulative shuffle written + disk
+#   spill + disk cache written (the extractor's `disk_cache` block).
 # - Field note (EC2 -> Serverless migrations): some jobs ran with more than
 #   1 TB of shuffle written and failed only at 4.88 TiB written, so the 1 TB
 #   gate is conservative for those jobs.
@@ -812,6 +812,7 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             'job_id': app_info.get('job_id'),
             'total_run_duration_hours': data.get('total_run_duration_hours', app_info.get('total_run_duration_hours')),
             '_task_activity_raw': data.get('task_activity'),
+            'disk_cache_written_gb': (data.get('disk_cache') or {}).get('disk_cache_written_gb', 0),
             'io_total_input_gb': io_data.get('total_input_gb'),
             'io_total_output_gb': io_data.get('total_output_gb', 0),
             'io_total_shuffle_read_gb': io_data.get('total_shuffle_read_gb'),
@@ -1382,7 +1383,8 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                           if _max_map_tasks > 0 else None)
         _huge_map_small_blocks = (_max_map_tasks >= HUGE_MAP_TASKS and _peak_read_gb >= 100
                                   and _pred_block_kb is not None and _pred_block_kb < MIN_SHUFFLE_BLOCK_KB)
-        _ss_footprint_gb = s_out_gb + disk_spill_gb
+        _disk_cache_gb = float(row.get('disk_cache_written_gb', 0.0) or 0.0)
+        _ss_footprint_gb = s_out_gb + disk_spill_gb + _disk_cache_gb
         _ss_within_limits = (_ss_footprint_gb <= SS_MAX_JOB_FOOTPRINT_GB
                              and _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE)
         # A source that spilled at Spark's default 200 (or its own small count)
@@ -1395,13 +1397,13 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             if _ss_within_limits:
                 _ss_text = ('Use serverless storage: spark.aws.serverlessStorage.enabled=true and remove every '
                             'spark.emr-serverless.*disk* key (within its limits: '
-                            f'{round(_ss_footprint_gb)} GB shuffle write + disk spill <= {SS_MAX_JOB_FOOTPRINT_GB} GB '
+                            f'{round(_ss_footprint_gb)} GB shuffle write + disk spill + disk cache <= {SS_MAX_JOB_FOOTPRINT_GB} GB '
                             'per job run, '
                             f'{_max_map_tasks} map tasks <= {SS_MAX_MAP_TASKS_PER_SHUFFLE}).')
                 _ss_rec = 'spark.aws.serverlessStorage.enabled=true'
             else:
                 _ss_text = ('Serverless storage is over its limits here '
-                            f'({round(_ss_footprint_gb)} GB shuffle write + disk spill vs {SS_MAX_JOB_FOOTPRINT_GB} GB '
+                            f'({round(_ss_footprint_gb)} GB shuffle write + disk spill + disk cache vs {SS_MAX_JOB_FOOTPRINT_GB} GB '
                             f'per job run, {_max_map_tasks} map '
                             f'tasks vs {SS_MAX_MAP_TASKS_PER_SHUFFLE}); reduce the map-side task count at the source '
                             '(fewer, larger input files) instead.')

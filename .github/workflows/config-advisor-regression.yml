@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install recommender dependencies
-        run: pip install pandas boto3
+        run: pip install pandas boto3 zstandard
       - name: Run golden-fixture regression suite
         working-directory: utilities/EMR-Serverless-Config-Advisor
         run: python3 tests/test_recommender_golden.py

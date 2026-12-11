@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import emr_s_fine_tuner as ft  # noqa: E402
+import python_extractor as pe  # noqa: E402
 
 ft.log.setLevel(40)
 
@@ -204,6 +205,34 @@ def main():
     n = notes(cost).get("huge_map_count_small_blocks")
     check("over_ss_cap_recommends_fewer_maps", n is not None and n["recommendation"] == "reduce map-side task count")
     check("over_ss_cap_not_enabled", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+
+    print("Disk cache")
+    GB = 1024 ** 3
+
+    def blk(bid, disk_gb):
+        return {"Block ID": bid, "Status": {"Disk Size": int(disk_gb * GB), "Memory Size": 0}}
+
+    evs = [
+        {"Event": "SparkListenerTaskEnd", "Task Metrics": {"Updated Blocks": [blk("rdd_1_0", 100), blk("rdd_1_1", 100)]}},
+        {"Event": "SparkListenerTaskEnd", "Task Metrics": {"Updated Blocks": [blk("rdd_2_0", 50), blk("broadcast_3", 999)]}},
+        {"Event": "SparkListenerUnpersistRDD", "RDD ID": 1},
+        {"Event": "SparkListenerTaskEnd", "Task Metrics": {"Updated Blocks": [blk("rdd_2_0", 70)]}},
+        {"Event": "SparkListenerTaskEnd", "Task Metrics": {}},
+    ]
+    dc = pe.extract_disk_cache_metrics(evs)
+    check("disk_cache_written_counts_increases", dc["disk_cache_written_gb"] == 270.0, f"({dc})")
+    check("disk_cache_peak_before_unpersist", dc["peak_disk_cache_gb"] == 250.0, f"({dc})")
+    check("disk_cache_ignores_non_rdd_blocks", pe.extract_disk_cache_metrics(
+        [{"Event": "SparkListenerTaskEnd", "Task Metrics": {"Updated Blocks": [blk("broadcast_1", 500)]}}]
+    )["disk_cache_written_gb"] == 0)
+
+    cached = extraction(shuffle_write=500.0)
+    cost, _ = recommend(cached, serverless_storage=True)
+    check("ss_ok_without_cache", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") == "true")
+    cached["disk_cache"] = {"disk_cache_written_gb": 600.0}
+    cost, _ = recommend(cached, serverless_storage=True)
+    check("ss_footprint_counts_disk_cache",
+          cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
 
     tail = {"driver_only_tail_sec": 820, "max_idle_gap_sec": 20}
     cost, _ = recommend(extraction(task_activity=tail))
