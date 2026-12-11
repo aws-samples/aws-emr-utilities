@@ -148,18 +148,18 @@ def main():
     check("spilling_source_not_kept", cost["worker"]["memory_gb"] != 80,
           f"({cost['worker']['vcpu']}c/{cost['worker']['memory_gb']}g)")
 
-    many_tasks = extraction()
+    many_tasks = extraction(shuffle_write=900.0)
     many_tasks["task_summary"]["total_tasks"] = 200_000  # makes the tuner size a driver disk
     cost, _ = recommend(many_tasks)
     check("driver_disk_sized_without_ss", "spark.emr-serverless.driver.disk" in cost["spark_configs"])
     cost, _ = recommend(many_tasks, serverless_storage=True)
     cfg = cost["spark_configs"]
-    check("ss_enabled_under_cumulative_cap", cfg.get("spark.aws.serverlessStorage.enabled") == "true")
+    check("ss_enabled_under_job_footprint_cap", cfg.get("spark.aws.serverlessStorage.enabled") == "true")
     check("ss_strips_all_disk_keys", not any(k.startswith("spark.emr-serverless.") and "disk" in k for k in cfg),
           f"({[k for k in cfg if 'disk' in k]})")
 
-    cost, _ = recommend(extraction(shuffle_write=4500.0), serverless_storage=True)
-    check("ss_refused_over_cumulative_cap",
+    cost, _ = recommend(extraction(shuffle_write=1100.0), serverless_storage=True)
+    check("ss_refused_over_job_footprint_cap",
           cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
     big_maps = extraction()
     big_maps["stage_summary"]["stages"][0]["num_tasks"] = 600_000
@@ -169,7 +169,7 @@ def main():
 
     print("Huge map count")
 
-    def huge_maps(maps, write_gb=1921.0, spill=6000.0, parts=200):
+    def huge_maps(maps, write_gb=400.0, spill=2000.0, parts=200):
         # Scan with `maps` tasks writing one shuffle that a 2000-task join reads
         st_ = [stage(1, maps, write_gb=write_gb, task_sec=320000),
                stage(2, 2000, read_gb=1939.0, task_sec=260000, fetch_sec=245000,
@@ -194,10 +194,12 @@ def main():
     cost, _ = recommend(huge_maps(12_000), serverless_storage=True)
     check("ss_still_refused_on_spill_normal_maps",
           cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
-    cost, _ = recommend(huge_maps(230_400, write_gb=4500.0), serverless_storage=True)
+    # Disk spill counts toward the 1 TB per-job-run footprint with shuffle written.
+    cost, _ = recommend(huge_maps(230_400, write_gb=900.0, spill=2000.0), serverless_storage=True)
+    check("ss_footprint_counts_disk_spill", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+    cost, _ = recommend(huge_maps(230_400, write_gb=1921.0), serverless_storage=True)
     n = notes(cost).get("huge_map_count_small_blocks")
-    check("near_ss_cap_recommends_test_first", n is not None and "near the cumulative limit" in n["recommendation"])
-    check("near_ss_cap_not_auto_enabled", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+    check("over_1tb_recommends_fewer_maps", n is not None and n["recommendation"] == "reduce map-side task count")
     cost, _ = recommend(huge_maps(230_400, write_gb=6000.0), serverless_storage=True)
     n = notes(cost).get("huge_map_count_small_blocks")
     check("over_ss_cap_recommends_fewer_maps", n is not None and n["recommendation"] == "reduce map-side task count")
@@ -207,7 +209,7 @@ def main():
     cost, _ = recommend(extraction(task_activity=tail))
     check("tail_timeout_set", cost["spark_configs"].get(
         "spark.dynamicAllocation.shuffleTracking.timeout") == "300s")
-    cost, _ = recommend(extraction(task_activity=tail), serverless_storage=True)
+    cost, _ = recommend(extraction(task_activity=tail, shuffle_write=900.0), serverless_storage=True)
     check("tail_timeout_skipped_on_ss",
           "spark.dynamicAllocation.shuffleTracking.timeout" not in cost["spark_configs"])
 

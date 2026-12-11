@@ -346,16 +346,18 @@ def _compute_exec_limits(input_gb: float, vcpu: int, partitions: int = 0,
     return max_exec, min_exec
 
 
-# Serverless storage service limits, measured from job failures:
-# - "Serverless Storage limit exceeded" is raised on CUMULATIVE shuffle written
-#   by the job, not live/retained shuffle: two jobs failed at 4.88 TiB written
-#   while live shuffle stayed under 0.7 TiB (limit raised from ~2.0 TiB to
-#   4.88 TiB in Oct 2026). Gate at ~80% of it for day-to-day input growth.
+# Serverless storage limits:
+# - AWS documents a per-job-run limit on shuffle, spill and disk caching
+#   combined: 1 TB on releases/Regions with the raised limit, 200 GB on the
+#   base limit. The advisor gates on 1 TB. Disk caching is not extracted, so the
+#   footprint counted here is cumulative shuffle written + disk spill.
+# - Field note (EC2 -> Serverless migrations): some jobs ran with more than
+#   1 TB of shuffle written and failed only at 4.88 TiB written, so the 1 TB
+#   gate is conservative for those jobs.
 # - A single shuffle may not have more than 500K map tasks (one job with an
 #   891K-map-task stage runs on serverless storage only because its account
 #   profile raises this to 1M).
-SS_MAX_TOTAL_SHUFFLE_WRITE_GB = 4000
-SS_HARD_LIMIT_SHUFFLE_WRITE_GB = 5365  # 4 TiB + 904 GiB, the limit in the service's error message
+SS_MAX_JOB_FOOTPRINT_GB = 1024
 SS_MAX_MAP_TASKS_PER_SHUFFLE = 500_000
 
 
@@ -1380,7 +1382,8 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                           if _max_map_tasks > 0 else None)
         _huge_map_small_blocks = (_max_map_tasks >= HUGE_MAP_TASKS and _peak_read_gb >= 100
                                   and _pred_block_kb is not None and _pred_block_kb < MIN_SHUFFLE_BLOCK_KB)
-        _ss_within_limits = (s_out_gb <= SS_MAX_TOTAL_SHUFFLE_WRITE_GB
+        _ss_footprint_gb = s_out_gb + disk_spill_gb
+        _ss_within_limits = (_ss_footprint_gb <= SS_MAX_JOB_FOOTPRINT_GB
                              and _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE)
         # A source that spilled at Spark's default 200 (or its own small count)
         # and is re-recommended at >=5x the partitions spills no more: measured
@@ -1392,18 +1395,14 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             if _ss_within_limits:
                 _ss_text = ('Use serverless storage: spark.aws.serverlessStorage.enabled=true and remove every '
                             'spark.emr-serverless.*disk* key (within its limits: '
-                            f'{round(s_out_gb)} GB cumulative shuffle write <= {SS_MAX_TOTAL_SHUFFLE_WRITE_GB} GB, '
+                            f'{round(_ss_footprint_gb)} GB shuffle write + disk spill <= {SS_MAX_JOB_FOOTPRINT_GB} GB '
+                            'per job run, '
                             f'{_max_map_tasks} map tasks <= {SS_MAX_MAP_TASKS_PER_SHUFFLE}).')
                 _ss_rec = 'spark.aws.serverlessStorage.enabled=true'
-            elif _maps_ok and s_out_gb <= SS_HARD_LIMIT_SHUFFLE_WRITE_GB:
-                _ss_text = ('Serverless storage fits under its hard limit but with little headroom '
-                            f'({round(s_out_gb)} GB cumulative shuffle write vs {SS_HARD_LIMIT_SHUFFLE_WRITE_GB} GB; '
-                            f'auto-enable gate {SS_MAX_TOTAL_SHUFFLE_WRITE_GB} GB). Test it on the current input size; '
-                            'input growth can push it over.')
-                _ss_rec = 'spark.aws.serverlessStorage.enabled=true (near the cumulative limit; test first)'
             else:
                 _ss_text = ('Serverless storage is over its limits here '
-                            f'({round(s_out_gb)} GB written vs {SS_HARD_LIMIT_SHUFFLE_WRITE_GB} GB, {_max_map_tasks} map '
+                            f'({round(_ss_footprint_gb)} GB shuffle write + disk spill vs {SS_MAX_JOB_FOOTPRINT_GB} GB '
+                            f'per job run, {_max_map_tasks} map '
                             f'tasks vs {SS_MAX_MAP_TASKS_PER_SHUFFLE}); reduce the map-side task count at the source '
                             '(fewer, larger input files) instead.')
                 _ss_rec = 'reduce map-side task count'
