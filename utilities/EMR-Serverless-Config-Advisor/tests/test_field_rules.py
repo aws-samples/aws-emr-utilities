@@ -234,6 +234,38 @@ def main():
     check("ss_footprint_counts_disk_cache",
           cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
 
+    print("Serverless storage eligibility, fetch tuning, release")
+    notes = lambda rec: {n["type"]: n for n in rec.get("bottleneck_warnings", [])}
+    ok = extraction(shuffle_write=500.0)
+    cost, perf = recommend(ok, serverless_storage=True)
+    check("release_recommended", cost.get("recommended_release") == "emr-7.14.0"
+          and perf.get("recommended_release") == "emr-7.14.0"
+          and "latest available" in cost.get("recommended_release_note", ""))
+    check("ss_enabled_when_eligible", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") == "true")
+    check("ss_initial_capacity_note", "serverless_storage_bypasses_initial_capacity" in notes(cost))
+
+    long_run = extraction(shuffle_write=500.0)
+    long_run["application_info"]["total_run_duration_hours"] = 30.0
+    cost, _ = recommend(long_run, serverless_storage=True)
+    check("ss_refused_over_24h", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+    n = notes(cost).get("serverless_storage_not_eligible")
+    check("ss_refused_over_24h_explained", n is not None and "24 h" in n["message"])
+
+    streaming = extraction(shuffle_write=500.0)
+    streaming["spark_config"]["spark.sql.streaming.checkpointLocation"] = "s3://b/ckpt"
+    cost, _ = recommend(streaming, serverless_storage=True)
+    check("ss_refused_streaming", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true"
+          and "serverless_storage_not_eligible" in notes(cost))
+    check("ss_small_worker_blocked", ft._ss_ineligible_reasons({}, 1.0, 2) != []
+          and ft._ss_ineligible_reasons({}, 1.0, 4) == [])
+
+    cost, _ = recommend(extraction(fetch_pct=30.0))
+    check("fetch_bound_raises_max_size_in_flight",
+          cost["spark_configs"].get("spark.reducer.maxSizeInFlight") == "96m"
+          and "fetch_batching_raised" in notes(cost), f"({cost['spark_configs'].get('spark.reducer.maxSizeInFlight')})")
+    cost, _ = recommend(extraction(fetch_pct=5.0))
+    check("not_fetch_bound_leaves_max_size_in_flight", "spark.reducer.maxSizeInFlight" not in cost["spark_configs"])
+
     tail = {"driver_only_tail_sec": 820, "max_idle_gap_sec": 20}
     cost, _ = recommend(extraction(task_activity=tail))
     check("tail_timeout_set", cost["spark_configs"].get(

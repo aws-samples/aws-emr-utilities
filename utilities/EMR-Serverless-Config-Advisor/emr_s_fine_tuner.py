@@ -359,6 +359,36 @@ def _compute_exec_limits(input_gb: float, vcpu: int, partitions: int = 0,
 #   profile raises this to 1M).
 SS_MAX_JOB_FOOTPRINT_GB = 1024
 SS_MAX_MAP_TASKS_PER_SHUFFLE = 500_000
+# Other serverless storage requirements (AWS docs): release 7.12.0+, job
+# timeout of 24 hours or less, batch workloads only, workers above 2 vCPUs.
+FETCH_BOUND_WAIT_PCT = 20  # fetch wait above this share of run time: tune fetch batching
+SS_MAX_JOB_HOURS = 24
+SS_MIN_WORKER_VCPU = 4  # EMR Serverless worker sizes are 1, 2, 4, 8, 16 (32 on request): "above 2"
+
+# Always recommend this EMR release or the latest available one. 7.14+ carries
+# the raised 1 TB serverless storage limit (in supporting Regions) and is above
+# the 7.12.0 minimum for serverless storage.
+RECOMMENDED_RELEASE_LABEL = "emr-7.14.0"
+RECOMMENDED_RELEASE_NOTE = ("Use EMR release emr-7.14.0 or the latest available release. "
+                            "Serverless storage needs 7.12.0+, and 7.14+ raises its per-job-run limit to 1 TB "
+                            "in supporting Regions (200 GB otherwise).")
+
+
+def _ss_ineligible_reasons(spark_config, duration_hours, worker_vcpu):
+    """Reasons serverless storage cannot be used, beyond its size limits.
+
+    Streaming is detected from streaming properties in the source config.
+    Interactive sessions are not detectable from the event log.
+    """
+    reasons = []
+    if duration_hours and duration_hours > SS_MAX_JOB_HOURS:
+        reasons.append(f'run time {duration_hours:.1f} h exceeds the {SS_MAX_JOB_HOURS} h job timeout limit')
+    cfg = spark_config or {}
+    if any(str(k).startswith('spark.streaming.') or k == 'spark.sql.streaming.checkpointLocation' for k in cfg):
+        reasons.append('streaming workloads are not supported (batch only)')
+    if worker_vcpu is not None and worker_vcpu < SS_MIN_WORKER_VCPU:
+        reasons.append(f'workers of {worker_vcpu} vCPU or fewer are not supported (needs more than 2 vCPUs)')
+    return reasons
 
 
 # Average shuffle block size below which a reduce stage on EMR Serverless
@@ -1385,8 +1415,10 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                                   and _pred_block_kb is not None and _pred_block_kb < MIN_SHUFFLE_BLOCK_KB)
         _disk_cache_gb = float(row.get('disk_cache_written_gb', 0.0) or 0.0)
         _ss_footprint_gb = s_out_gb + disk_spill_gb + _disk_cache_gb
+        _ss_blocked = _ss_ineligible_reasons(_spark_config_raw, duration, worker_cfg["vcpu"])
         _ss_within_limits = (_ss_footprint_gb <= SS_MAX_JOB_FOOTPRINT_GB
-                             and _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE)
+                             and _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE
+                             and not _ss_blocked)
         # A source that spilled at Spark's default 200 (or its own small count)
         # and is re-recommended at >=5x the partitions spills no more: measured
         # 6.7 TB spill at 200 -> 0 at 1000 and 2000 on the job above.
@@ -1394,7 +1426,10 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                                   and min(sp_cost, sp_perf) >= 5 * (_src_parts or 200))
         if _huge_map_small_blocks:
             _maps_ok = _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE
-            if _ss_within_limits:
+            if _ss_blocked:
+                _ss_text = ('Serverless storage is not available for this job: ' + '; '.join(_ss_blocked) + '.')
+                _ss_rec = 'serverless storage not eligible for this job'
+            elif _ss_within_limits:
                 _ss_text = ('Use serverless storage: spark.aws.serverlessStorage.enabled=true and remove every '
                             'spark.emr-serverless.*disk* key (within its limits: '
                             f'{round(_ss_footprint_gb)} GB shuffle write + disk spill + disk cache <= {SS_MAX_JOB_FOOTPRINT_GB} GB '
@@ -1610,6 +1645,11 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             # zstd gives 50-100% better compression than lz4, reducing disk IO significantly
             if not is_ec2 and shuffle_fetch_wait_pct > 20 and cpu_pct < 50:
                 cfg["spark.io.compression.codec"] = "zstd"
+            # Fetch-bound: fetch more per round-trip. 96m is double Spark's 48m
+            # default; it enlarges Netty direct buffers, which are charged to
+            # memory overhead, so the increase is modest.
+            if not is_ec2 and shuffle_fetch_wait_pct > FETCH_BOUND_WAIT_PCT:
+                cfg["spark.reducer.maxSizeInFlight"] = "96m"
             # Serverless storage: only when explicitly enabled and disk pressure is safe.
             # Eligibility is the service's hard limits, measured from failures:
             # cumulative shuffle written (not per stage - stages of 258 GB and
@@ -1674,6 +1714,8 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                 "total_memory_capacity": max_exec_cost * worker_cfg["memory"],
             },
             "spark_configs": build_spark_cfg(max_exec_cost, min_exec_cost, sp_cost, executor_disk_cost),
+            "recommended_release": RECOMMENDED_RELEASE_LABEL,
+            "recommended_release_note": RECOMMENDED_RELEASE_NOTE,
             "shuffle_tuned": {
                 "partitions": sp_cost,
                 "target_partition_size_mib": target_mib_cost,
@@ -1701,6 +1743,8 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                 "total_memory_capacity": max_exec_perf * worker_cfg["memory"],
             },
             "spark_configs": build_spark_cfg(max_exec_perf, min_exec_perf, sp_perf, executor_disk_perf, cfg_mode="performance"),
+            "recommended_release": RECOMMENDED_RELEASE_LABEL,
+            "recommended_release_note": RECOMMENDED_RELEASE_NOTE,
             "shuffle_tuned": {
                 "partitions": sp_perf,
                 "target_partition_size_mib": target_mib_perf,
@@ -1764,6 +1808,37 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             rules = f'{existing},{excluded_rule}' if existing else excluded_rule
             cost_rec['spark_configs']['spark.sql.optimizer.excludedRules'] = rules
             perf_rec['spark_configs']['spark.sql.optimizer.excludedRules'] = rules
+
+        if serverless_storage and _ss_blocked and not _huge_map_small_blocks:
+            _rule_notes.append({
+                'type': 'serverless_storage_not_eligible',
+                'severity': 'MEDIUM',
+                'message': 'Serverless storage was requested but this job cannot use it: ' + '; '.join(_ss_blocked) + '.',
+                'recommendation': 'keep local disk (do not set spark.aws.serverlessStorage.enabled)',
+                'affected_stages': [],
+            })
+        if (cost_rec['spark_configs'].get('spark.aws.serverlessStorage.enabled') == 'true'
+                or perf_rec['spark_configs'].get('spark.aws.serverlessStorage.enabled') == 'true'):
+            _rule_notes.append({
+                'type': 'serverless_storage_bypasses_initial_capacity',
+                'severity': 'LOW',
+                'message': ('A job with serverless storage always provisions on-demand workers and leaves '
+                            'pre-initialized capacity unused, while that capacity keeps billing.'),
+                'recommendation': ('If the application has initialCapacity, remove it or keep this job on '
+                                   'local disk (no spark.aws.serverlessStorage.enabled).'),
+                'affected_stages': [],
+            })
+        if 'spark.reducer.maxSizeInFlight' in cost_rec['spark_configs']:
+            _rule_notes.append({
+                'type': 'fetch_batching_raised',
+                'severity': 'LOW',
+                'message': (f'Shuffle fetch wait is {shuffle_fetch_wait_pct:.0f}% of run time (> {FETCH_BOUND_WAIT_PCT}%). '
+                            'spark.reducer.maxSizeInFlight=96m (default 48m) batches more data per fetch round-trip. '
+                            'It enlarges Netty direct buffers, which count toward memory overhead, so if executors '
+                            'show off-heap or overhead OOMs, raise spark.executor.memoryOverhead.'),
+                'recommendation': 'spark.reducer.maxSizeInFlight=96m',
+                'affected_stages': [],
+            })
 
         if _rule_notes:
             cost_rec.setdefault('bottleneck_warnings', []).extend(_rule_notes)
