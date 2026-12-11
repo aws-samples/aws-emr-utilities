@@ -366,6 +366,35 @@ def main():
     ss_cost, _ = recommend(extraction(shuffle_write=500.0), serverless_storage=True)
     check("prefetch_kept_with_ss", ss_cost["spark_configs"].get("spark.sql.dataprefetch.enabled") == "true")
 
+    print("Task-demand bound, serving-load note, capacity review")
+    st = lambda i, tasks, parents=None: {"stage_id": i, "num_tasks": tasks, "parent_ids": parents or []}
+    # Two independent 1000-task stages run together (depth 1); the 300-task child depends on both.
+    dag = [st(1, 1000), st(2, 1000), st(3, 300, [1, 2])]
+    check("peak_demand_sums_same_depth", ft._peak_task_demand(dag) == 2000, f"({ft._peak_task_demand(dag)})")
+    check("peak_demand_chain_uses_widest", ft._peak_task_demand([st(1, 500), st(2, 800, [1]), st(3, 100, [2])]) == 800)
+    check("peak_demand_unknown_is_zero", ft._peak_task_demand([]) == 0 and ft._peak_task_demand(None) == 0)
+    check("peak_demand_survives_cycle", ft._peak_task_demand([st(1, 5, [2]), st(2, 7, [1])]) > 0)
+    check("bound_lowers_over_provisioned", ft._bound_by_task_demand(500, 100, 8, dag) == (250, 100, True))
+    check("bound_keeps_min_below_max", ft._bound_by_task_demand(500, 400, 8, dag) == (250, 250, True))
+    check("bound_leaves_fitting_alone", ft._bound_by_task_demand(200, 50, 8, dag) == (200, 50, False))
+    check("bound_ignores_unknown_stages", ft._bound_by_task_demand(500, 100, 8, []) == (500, 100, False))
+    check("bound_never_below_three", ft._bound_by_task_demand(50, 10, 8, [st(1, 4)]) == (3, 3, True))
+
+    big16 = {"vcpu": 16, "memory": 108}
+    note = ft._serving_load_note(big16, 20, 900.0, 8, False)
+    check("serving_note_when_16c_serves_too_much", note is not None and note["type"] == "shuffle_serving_load_layout"
+          and "40 executors" in note["message"], f"({note and note['message'][:60]})")
+    check("serving_note_off_under_limit", ft._serving_load_note(big16, 100, 900.0, 8, False) is None)
+    check("serving_note_off_for_8c", ft._serving_load_note({"vcpu": 8, "memory": 54}, 2, 900.0, 4, False) is None)
+    check("serving_note_off_when_source_16c", ft._serving_load_note(big16, 20, 900.0, 16, False) is None)
+    check("serving_note_off_when_proven", ft._serving_load_note(big16, 20, 900.0, 8, True) is None)
+
+    check("capacity_review_over_threshold", ft._capacity_review_note(8001, 8)["type"] == "application_capacity_review"
+          and "8001 vCPU" in ft._capacity_review_note(8001, 8)["message"])
+    check("capacity_review_at_threshold_silent", ft._capacity_review_note(8000, 8) is None)
+    cost, _ = recommend(extraction())
+    check("no_capacity_review_normally", "application_capacity_review" not in notes(cost))
+
     tail = {"driver_only_tail_sec": 820, "max_idle_gap_sec": 20}
     cost, _ = recommend(extraction(task_activity=tail))
     check("tail_timeout_set", cost["spark_configs"].get(

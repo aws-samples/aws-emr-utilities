@@ -363,8 +363,8 @@ SS_MAX_MAP_TASKS_PER_SHUFFLE = 500_000
 # timeout of 24 hours or less, batch workloads only, workers above 2 vCPUs.
 # Scan and JVM settings added to every recommendation: data prefetch for file
 # scans (chunk downloads in parallel, without the instance-type check) and
-# transparent huge pages on executors. Not documented publicly; supplied by the
-# EMR team.
+# transparent huge pages on executors. These properties are not described in the
+# public EMR documentation, so confirm release support before relying on them.
 DATA_PREFETCH_CONFS = {
     "spark.sql.dataprefetch.enabled": "true",
     "spark.sql.dataprefetch.filescan.parallelizeChunkDownloads": "true",
@@ -534,6 +534,98 @@ def _spill_diagnosis(stages_raw, worker_cfg):
         }))
     notes.sort(key=lambda x: -x[0])
     return [n for _, n in notes[:3]]  # the three largest spillers
+
+
+# --- Executor count and layout guards ---
+
+# One executor serving more shuffle than this slows every reducer fetching from
+# it: A/B runs of shuffle-heavy jobs on 16-vCPU layouts that served 29-81 GB of
+# shuffle write per executor spent 1.5-2.4x more task time in fetch wait than
+# 4-8 vCPU layouts serving 1-25 GB. Advice only; see _serving_load_note.
+MAX_SHUFFLE_SERVED_PER_EXECUTOR_GB = 30
+# vCPU above which a recommendation deserves a check of the application's
+# maximumCapacity and the account quota.
+CAPACITY_REVIEW_VCPU = 8000
+
+
+def _peak_task_demand(stages):
+    """Most tasks that can be runnable at once, from the stage DAG.
+
+    Stages at the same depth do not depend on each other, so their tasks can run
+    together; the widest depth bounds useful parallelism. Returns 0 when the
+    stages are unknown. Stages with no parent information all count as depth 1,
+    which only raises the bound (never undersizes).
+    """
+    by_id = {s.get('stage_id'): s for s in (stages or []) if s.get('stage_id') is not None}
+    depth = {}
+
+    def depth_of(sid, seen=()):
+        if sid in depth:
+            return depth[sid]
+        parents = [p for p in (by_id[sid].get('parent_ids') or []) if p in by_id and p not in seen]
+        depth[sid] = 1 + max((depth_of(p, seen + (sid,)) for p in parents), default=0)
+        return depth[sid]
+
+    per_depth = {}
+    for sid, s in by_id.items():
+        d = depth_of(sid)
+        per_depth[d] = per_depth.get(d, 0) + int(s.get('num_tasks') or 0)
+    return max(per_depth.values(), default=0)
+
+
+def _bound_by_task_demand(max_exec, min_exec, vcpu, stages):
+    """Lower max/min executors to what the job can keep busy.
+
+    Cores beyond the most tasks that can run at once never do work but are still
+    allocated by dynamic allocation. Never goes below the 3-executor minimum.
+    """
+    demand = _peak_task_demand(stages)
+    if demand <= 0:
+        return max_exec, min_exec, False
+    needed = max(3, -(-demand // vcpu))  # ceil
+    if max_exec <= needed:
+        return max_exec, min_exec, False
+    return needed, min(min_exec, needed), True
+
+
+def _capacity_review_note(total_vcpu, worker_vcpu):
+    """Warning when the recommendation could ask for more vCPU than an application usually allows."""
+    if total_vcpu <= CAPACITY_REVIEW_VCPU:
+        return None
+    return {
+        'type': 'application_capacity_review',
+        'severity': 'MEDIUM',
+        'message': (f'maxExecutors x {worker_vcpu} vCPU is up to {total_vcpu} vCPU. Check the application '
+                    'maximumCapacity and the account vCPU quota: workers beyond either limit are not allocated, '
+                    'and runs queue or slow down. Pass --application-max-vcpu to cap the recommendation.'),
+        'recommendation': 'raise maximumCapacity or pass --application-max-vcpu',
+        'affected_stages': [],
+    }
+
+
+def _serving_load_note(worker_cfg, max_exec, shuffle_write_gb, source_cores, proven_shape):
+    """Warning when 16 vCPU executors would each serve a lot of shuffle.
+
+    Advice only: validated configurations on 16 vCPU executors exist (the golden
+    fixtures include several), so the layout is not changed. The warning applies
+    when the source did not run 16 vCPU executors and the proven-shape rule did
+    not apply, because then nothing shows the larger shape serves this shuffle.
+    """
+    if worker_cfg["vcpu"] != 16 or proven_shape or (source_cores or 0) >= 16:
+        return None
+    served = shuffle_write_gb / max(max_exec, 1)
+    if served <= MAX_SHUFFLE_SERVED_PER_EXECUTOR_GB:
+        return None
+    return {
+        'type': 'shuffle_serving_load_layout',
+        'severity': 'MEDIUM',
+        'message': (f'16 vCPU workers would each serve ~{served:.0f} GB of shuffle write (above '
+                    f'{MAX_SHUFFLE_SERVED_PER_EXECUTOR_GB} GB), and every reducer fetches from them over the network. '
+                    f'The source did not run 16 vCPU executors, so nothing shows this shape serves the shuffle well. '
+                    f'If fetch wait is high, A/B 8 vCPU workers with {max_exec * 2} executors (same total cores).'),
+        'recommendation': 'A/B spark.executor.cores=8',
+        'affected_stages': [],
+    }
 
 
 # Average shuffle block size below which a reduce stage on EMR Serverless
@@ -1454,6 +1546,9 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
         # Account for EC2 spill conservatively: Serverless has more memory per core
         # and AQE reduces spill, but not to zero. Use 10% of observed spill as safety floor.
         _eff_disk_spill = disk_spill_gb * (0.1 if is_ec2 else 1.0)
+        # Never ask for more cores than the job can keep busy.
+        max_exec_cost, min_exec_cost, _cut_cost = _bound_by_task_demand(
+            max_exec_cost, min_exec_cost, worker_cfg["vcpu"], stages_raw)
         executor_disk_cost = _calculate_executor_disk(
             s_out_gb, _eff_disk_spill, max_exec_cost,
             worker_vcpu=worker_cfg["vcpu"],
@@ -1503,6 +1598,8 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                 if _new_max_p != max_exec_perf:
                     max_exec_perf = _new_max_p
                     min_exec_perf = max(1, min(max_exec_perf - 2, max(5, max_exec_perf // 3)))
+        max_exec_perf, min_exec_perf, _cut_perf = _bound_by_task_demand(
+            max_exec_perf, min_exec_perf, worker_cfg["vcpu"], stages_raw)
         executor_disk_perf = _calculate_executor_disk(
             s_out_gb, _eff_disk_spill, max_exec_perf,
             worker_vcpu=worker_cfg["vcpu"],
@@ -1990,6 +2087,24 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                 _fs_note = _apply_fast_start(_rec)
                 if not any(n['type'] == 'fast_start' for n in _rule_notes):
                     _rule_notes.append(_fs_note)
+        if _cut_cost or _cut_perf:
+            _rule_notes.append({
+                'type': 'executors_bounded_by_task_demand',
+                'severity': 'LOW',
+                'message': (f'maxExecutors was lowered to match the most tasks that can run at once '
+                            f'({_peak_task_demand(stages_raw)} tasks, from the stage DAG). Cores beyond that never '
+                            'run a task but dynamic allocation still allocates and bills them.'),
+                'recommendation': 'spark.dynamicAllocation.maxExecutors',
+                'affected_stages': [],
+            })
+        _load_note = _serving_load_note(worker_cfg, cost_rec['worker']['max_executors'], s_out_gb,
+                                        orig_cores, _proven_shape) if not is_ec2 else None
+        if _load_note:
+            _rule_notes.append(_load_note)
+        _peak_vcpu = max(cost_rec['worker']['max_executors'], perf_rec['worker']['max_executors']) * worker_cfg['vcpu']
+        _cap_note = _capacity_review_note(_peak_vcpu, worker_cfg['vcpu'])
+        if _cap_note:
+            _rule_notes.append(_cap_note)
         _ex_cfg, _ex_note = _exclude_on_failure(row.get('_failure_summary'))
         if _ex_note:
             cost_rec['spark_configs'].update(_ex_cfg)
