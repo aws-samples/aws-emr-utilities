@@ -354,6 +354,18 @@ def main():
     check("size_to_bytes", ft._size_to_bytes("512m") == 512 * 1024 ** 2 and ft._size_to_bytes("1g") == 1024 ** 3
           and ft._size_to_bytes("134217728") == 134217728 and ft._size_to_bytes("x") == 0)
 
+    print("Data prefetch and huge pages")
+    cost, perf = recommend(extraction())
+    for label, rec in (("cost", cost), ("perf", perf)):
+        c = rec["spark_configs"]
+        check(f"prefetch_confs_{label}", c.get("spark.sql.dataprefetch.enabled") == "true"
+              and c.get("spark.sql.dataprefetch.filescan.parallelizeChunkDownloads") == "true"
+              and c.get("spark.sql.dataprefetch.filescan.checkInstanceType") == "false")
+        check(f"huge_pages_{label}", c.get("spark.executor.extraJavaOptions") == "-XX:+UseTransparentHugePages")
+    check("prefetch_note", "data_prefetch_and_huge_pages" in notes(cost))
+    ss_cost, _ = recommend(extraction(shuffle_write=500.0), serverless_storage=True)
+    check("prefetch_kept_with_ss", ss_cost["spark_configs"].get("spark.sql.dataprefetch.enabled") == "true")
+
     tail = {"driver_only_tail_sec": 820, "max_idle_gap_sec": 20}
     cost, _ = recommend(extraction(task_activity=tail))
     check("tail_timeout_set", cost["spark_configs"].get(

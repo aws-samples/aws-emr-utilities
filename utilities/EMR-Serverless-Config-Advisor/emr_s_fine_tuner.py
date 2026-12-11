@@ -361,6 +361,16 @@ SS_MAX_JOB_FOOTPRINT_GB = 1024
 SS_MAX_MAP_TASKS_PER_SHUFFLE = 500_000
 # Other serverless storage requirements (AWS docs): release 7.12.0+, job
 # timeout of 24 hours or less, batch workloads only, workers above 2 vCPUs.
+# Scan and JVM settings added to every recommendation: data prefetch for file
+# scans (chunk downloads in parallel, without the instance-type check) and
+# transparent huge pages on executors. Not documented publicly; supplied by the
+# EMR team.
+DATA_PREFETCH_CONFS = {
+    "spark.sql.dataprefetch.enabled": "true",
+    "spark.sql.dataprefetch.filescan.parallelizeChunkDownloads": "true",
+    "spark.sql.dataprefetch.filescan.checkInstanceType": "false",
+}
+EXECUTOR_JAVA_OPTION_THP = "-XX:+UseTransparentHugePages"
 FETCH_BOUND_WAIT_PCT = 20  # fetch wait above this share of run time: tune fetch batching
 SS_MAX_JOB_HOURS = 24
 SS_MIN_WORKER_VCPU = 4  # EMR Serverless worker sizes are 1, 2, 4, 8, 16 (32 on request): "above 2"
@@ -1801,6 +1811,12 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             # memory overhead, so the increase is modest.
             if not is_ec2 and shuffle_fetch_wait_pct > FETCH_BOUND_WAIT_PCT:
                 cfg["spark.reducer.maxSizeInFlight"] = "96m"
+            cfg.update(DATA_PREFETCH_CONFS)
+            # Append to any executor JVM options already in the cfg or the
+            # source job (the extractor does not capture source JVM options).
+            _jvm = cfg.get("spark.executor.extraJavaOptions", "")
+            if EXECUTOR_JAVA_OPTION_THP not in _jvm:
+                cfg["spark.executor.extraJavaOptions"] = f"{_jvm} {EXECUTOR_JAVA_OPTION_THP}".strip()
             # Huge map count from a scan: bigger input splits mean fewer map
             # tasks, and blocks = bytes / (maps x reducers) grow with them.
             if _huge_map_scan:
@@ -1992,6 +2008,16 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                 'recommendation': f'spark.sql.files.maxPartitionBytes={cost_rec["spark_configs"]["spark.sql.files.maxPartitionBytes"]}',
                 'affected_stages': [],
             })
+
+        _rule_notes.append({
+            'type': 'data_prefetch_and_huge_pages',
+            'severity': 'LOW',
+            'message': ('Added spark.sql.dataprefetch.* (file-scan prefetch with parallel chunk downloads, instance '
+                        'type check off) and -XX:+UseTransparentHugePages on executors. If the job already sets '
+                        'spark.executor.extraJavaOptions, merge this flag into it instead of replacing the value.'),
+            'recommendation': 'spark.sql.dataprefetch.enabled=true',
+            'affected_stages': [],
+        })
 
         if serverless_storage and _ss_blocked and not _huge_map_small_blocks:
             _rule_notes.append({
