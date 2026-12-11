@@ -1167,6 +1167,43 @@ def extract_disk_cache_metrics(events):
     }
 
 
+def extract_failure_summary(events):
+    """Task failures by cause and host, for excludeOnFailure decisions.
+
+    Counts fetch failures and executor-lost failures, and failed tasks per
+    host. Consumers treat the block as optional.
+    """
+    from collections import Counter
+    by_host = Counter()
+    fetch_failed = executor_lost = failed = 0
+    for event in events:
+        if event.get("Event") != "SparkListenerTaskEnd":
+            continue
+        reason = event.get("Task End Reason") or {}
+        name = reason.get("Reason", "Success")
+        if name in ("Success", "TaskKilled"):
+            continue
+        failed += 1
+        if name == "FetchFailed":
+            fetch_failed += 1
+            host = (reason.get("Block Manager Address") or {}).get("Host")  # host serving the missing block
+        else:
+            if name == "ExecutorLostFailure":
+                executor_lost += 1
+            host = (event.get("Task Info") or {}).get("Host")
+        if host:
+            by_host[host] += 1
+    top = by_host.most_common(1)
+    return {
+        "failed_tasks": failed,
+        "fetch_failed": fetch_failed,
+        "executor_lost": executor_lost,
+        "hosts_with_failures": len(by_host),
+        "top_failure_host_count": top[0][1] if top else 0,
+        "top_failure_host_share": round(top[0][1] / failed, 3) if top and failed else 0.0,
+    }
+
+
 def extract_job_details(events):
     """Extract detailed job-level metrics"""
     from collections import defaultdict
@@ -4301,6 +4338,7 @@ def process_application(args_tuple: Tuple[str, List[str], str]) -> Tuple[str, Di
     driver_metrics = extract_driver_metrics(all_events)
     spill_summary = extract_spill_summary(all_events)
     disk_cache = extract_disk_cache_metrics(all_events)
+    failure_summary = extract_failure_summary(all_events)
 
     # Merge stage details into stage_summary (match Spark output)
     # Spark's stage_io groups TaskEnd by stage_id (not attempt), so aggregate
@@ -4471,6 +4509,7 @@ def process_application(args_tuple: Tuple[str, List[str], str]) -> Tuple[str, Di
         "io_summary": io_summary,
         "spill_summary": spill_summary,
         "disk_cache": disk_cache,
+        "failure_summary": failure_summary,
         "shuffle_data_summary": shuffle_data_summary,
         "total_cost_factor": executor_summary.get("total_cost_factor", 0),
         "driver_metrics": driver_metrics,

@@ -266,6 +266,94 @@ def main():
     cost, _ = recommend(extraction(fetch_pct=5.0))
     check("not_fetch_bound_leaves_max_size_in_flight", "spark.reducer.maxSizeInFlight" not in cost["spark_configs"])
 
+    print("Capacity clamp, fast start, failure exclusion, spill diagnosis, input splits")
+    cost, perf = recommend(extraction())
+    base_max = cost["worker"]["max_executors"]
+    vcpu = cost["worker"]["vcpu"]
+    small = extraction()
+    with tempfile.TemporaryDirectory() as td:
+        os.makedirs(os.path.join(td, "task_stage_summary"))
+        with open(os.path.join(td, "task_stage_summary", "app.json"), "w") as f:
+            json.dump(small, f)
+        with contextlib.redirect_stdout(io.StringIO()):
+            c2, p2 = ft.generate_dual_recommendations(td, application_max_vcpu=vcpu * 10)
+        with contextlib.redirect_stdout(io.StringIO()):
+            c3, _ = ft.generate_dual_recommendations(td, fast_start=True)
+    c2, p2, c3 = c2[0], p2[0], c3[0]
+    check("capacity_clamps_max_executors", base_max > 10 and c2["worker"]["max_executors"] == 10
+          and c2["spark_configs"]["spark.dynamicAllocation.maxExecutors"] == "10"
+          and p2["worker"]["max_executors"] == 10, f"(was {base_max}, now {c2['worker']['max_executors']})")
+    check("capacity_clamp_explained", "application_max_capacity_clamp" in notes(c2))
+    check("no_clamp_without_limit", cost["worker"]["max_executors"] == base_max
+          and "application_max_capacity_clamp" not in notes(cost))
+    cfg3 = c3["spark_configs"]
+    check("fast_start_sets_start_and_scheduler", cfg3.get("spark.scheduler.minRegisteredResourcesRatio") == "0.25"
+          and cfg3.get("spark.scheduler.maxRegisteredResourcesWaitingTime") == "10s"
+          and cfg3["spark.dynamicAllocation.initialExecutors"] == cfg3["spark.dynamicAllocation.minExecutors"]
+          and int(cfg3["spark.dynamicAllocation.initialExecutors"]) <= int(cfg3["spark.dynamicAllocation.maxExecutors"]))
+    # Start is capped at 128 vCPU of workers unless the tuner's own minimum is already higher.
+    lo = {"worker": {"vcpu": 8, "memory_gb": 54, "max_executors": 100, "min_executors": 2},
+          "spark_configs": {"spark.dynamicAllocation.minExecutors": "2"}}
+    ft._apply_fast_start(lo)
+    check("fast_start_caps_start_at_128_vcpu", lo["spark_configs"]["spark.dynamicAllocation.initialExecutors"] == "16")
+    lo2 = {"worker": {"vcpu": 8, "memory_gb": 54, "max_executors": 5, "min_executors": 2},
+           "spark_configs": {"spark.dynamicAllocation.minExecutors": "2"}}
+    ft._apply_fast_start(lo2)
+    check("fast_start_never_exceeds_max", lo2["spark_configs"]["spark.dynamicAllocation.initialExecutors"] == "5")
+    check("fast_start_off_by_default", "spark.scheduler.minRegisteredResourcesRatio" not in cost["spark_configs"])
+
+    fs = pe.extract_failure_summary([
+        {"Event": "SparkListenerTaskEnd", "Task End Reason": {"Reason": "FetchFailed", "Block Manager Address": {"Host": "h1"}},
+         "Task Info": {"Host": "h2"}},
+        {"Event": "SparkListenerTaskEnd", "Task End Reason": {"Reason": "ExecutorLostFailure"}, "Task Info": {"Host": "h1"}},
+        {"Event": "SparkListenerTaskEnd", "Task End Reason": {"Reason": "ExceptionFailure"}, "Task Info": {"Host": "h1"}},
+        {"Event": "SparkListenerTaskEnd", "Task End Reason": {"Reason": "Success"}, "Task Info": {"Host": "h9"}},
+        {"Event": "SparkListenerTaskEnd", "Task End Reason": {"Reason": "TaskKilled"}, "Task Info": {"Host": "h9"}},
+    ])
+    check("failure_summary_counts", fs["failed_tasks"] == 3 and fs["fetch_failed"] == 1 and fs["executor_lost"] == 1
+          and fs["top_failure_host_count"] == 3 and fs["top_failure_host_share"] == 1.0, f"({fs})")
+    flaky = extraction()
+    flaky["failure_summary"] = {"failed_tasks": 20, "fetch_failed": 12, "executor_lost": 5,
+                                "top_failure_host_count": 15, "top_failure_host_share": 0.75}
+    cost, _ = recommend(flaky)
+    check("exclude_on_failure_on_concentrated_failures",
+          cost["spark_configs"].get("spark.excludeOnFailure.enabled") == "true"
+          and cost["spark_configs"].get("spark.excludeOnFailure.application.fetchFailure.enabled") == "true"
+          and "exclude_on_failure" in notes(cost))
+    flaky["failure_summary"]["top_failure_host_share"] = 0.2
+    cost, _ = recommend(flaky)
+    check("no_exclude_when_failures_spread", "spark.excludeOnFailure.enabled" not in cost["spark_configs"])
+    cost, _ = recommend(extraction())
+    check("no_exclude_without_failures", "spark.excludeOnFailure.enabled" not in cost["spark_configs"])
+
+    w = {"vcpu": 8, "memory": 54}  # ~4 GB of task memory
+    def spiller(**kw):
+        d = stage(5, 1000)
+        d.update(kw)
+        return d
+    types = lambda ns: [n["type"] for n in ns]
+    check("spill_reduce_side", types(ft._spill_diagnosis(
+        [spiller(shuffle_read_gb=3000.0, disk_spill_gb=400)], w)) == ["spill_reduce_side_partition_too_large"])
+    check("spill_map_side", types(ft._spill_diagnosis(
+        [spiller(input_gb=3000.0, disk_spill_gb=400)], w)) == ["spill_map_side_input_split_too_large"])
+    check("spill_wide_rows", types(ft._spill_diagnosis(
+        [spiller(shuffle_read_gb=10.0, input_gb=10.0, disk_spill_gb=400)], w)) == ["spill_wide_rows_or_join_build_side"])
+    check("spill_none_when_small", ft._spill_diagnosis([spiller(shuffle_read_gb=3000.0, disk_spill_gb=0.2)], w) == [])
+    check("spill_reports_largest_three", len(ft._spill_diagnosis(
+        [spiller(stage_id=i, shuffle_read_gb=3000.0, disk_spill_gb=100 + i) for i in range(6)], w)) == 3)
+
+    scan = huge_maps(230_400)
+    scan["stage_summary"]["stages"][0]["input_gb"] = 800.0
+    cost, _ = recommend(scan)
+    check("huge_map_scan_raises_input_split", cost["spark_configs"].get("spark.sql.files.maxPartitionBytes") == "512m"
+          and "huge_map_count_bigger_input_splits" in notes(cost),
+          f"({cost['spark_configs'].get('spark.sql.files.maxPartitionBytes')})")
+    cost, _ = recommend(huge_maps(230_400))
+    check("huge_map_non_scan_leaves_input_split",
+          "huge_map_count_bigger_input_splits" not in notes(cost))
+    check("size_to_bytes", ft._size_to_bytes("512m") == 512 * 1024 ** 2 and ft._size_to_bytes("1g") == 1024 ** 3
+          and ft._size_to_bytes("134217728") == 134217728 and ft._size_to_bytes("x") == 0)
+
     tail = {"driver_only_tail_sec": 820, "max_idle_gap_sec": 20}
     cost, _ = recommend(extraction(task_activity=tail))
     check("tail_timeout_set", cost["spark_configs"].get(
