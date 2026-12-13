@@ -261,6 +261,50 @@ python3 emr_s_app_consolidator.py --input recs.json --concurrency 3
 
 It outputs a recommended `maximumCapacity` (with configurable `--headroom`, default 20%), a pre-initialized capacity suggestion based on the dominant worker shape and steady-state baseline, and consistency warnings when jobs span multiple architectures, release labels, or too many worker shapes for a single warm pool. Pair it with `lambda_orchestrator.py` (parallel extraction across a fleet of event logs) to go from a directory of logs straight to application-level settings.
 
+## Migrating EMR on EC2 Clusters
+
+`emr_migrate.py` moves Spark workloads from an EMR on EC2 cluster to EMR Serverless. It never changes the source cluster: every step either reads, writes local files, or (only with `--trial`) creates a separate trial application that `--revert` removes.
+
+| Step | Command | What you get |
+|------|---------|--------------|
+| Assess | `assess --cluster-id j-XXXX` | The cluster and each step marked `READY`, `NEEDS_ATTENTION` or `NOT_READY`, with the reason and the fix |
+| Translate | `translate --cluster-id j-XXXX --output-dir plan/` | `application.json`, one StartJobRun request per Spark step, and `REVIEW.md` |
+| Fleet | `fleet --live` or `fleet --cluster-dir dumps/` | Readiness counts across clusters and the most common blockers |
+| Validate | `validate --plan-dir plan/` | Static checks; add `--trial` for a watched run against scratch output |
+
+```bash
+# 1. What can move? (read-only EMR calls)
+python3 emr_migrate.py assess --cluster-id j-ABC123
+python3 emr_migrate.py fleet --live --output fleet.md
+
+# 2. Translate one cluster; read plan/REVIEW.md before going further
+python3 emr_migrate.py translate --cluster-id j-ABC123 --output-dir plan/ \
+    --event-log-recommendations recommendations_cost.json   # optional: measured sizing
+
+# 3. Check the plan, then run it once against scratch output
+python3 emr_migrate.py validate --plan-dir plan/
+python3 emr_migrate.py validate --plan-dir plan/ --trial \
+    --application-role arn:aws:iam::123456789012:role/EMRServerlessJobRole \
+    --output-prefix-map s3://prod-bucket/=s3://scratch-bucket/trial/ \
+    --cluster-file cluster.json        # compare with the EC2 step durations
+
+# 4. Remove the trial application when done
+python3 emr_migrate.py validate --plan-dir plan/ --revert
+```
+
+**Review report.** Every Spark property from `spark-defaults` and the step's `spark-submit` lands in one of four groups:
+
+- **Will change**: the Serverless equivalent, for example 5 executor cores become 8, heap fitted to the worker memory range, `spark.blacklist.*` renamed to `spark.excludeOnFailure.*`.
+- **Needs your decision**: left out of the plan rather than dropped silently, for example listeners whose jar must ship with the job, HDFS or local paths, Thrift metastores, custom Python environments.
+- **Dropped**: YARN, external shuffle service, event-log and history-server settings, and EC2 install classpaths, each with the reason.
+- **Carried over**: everything else, unchanged.
+
+When Fine Tuner recommendations for the same steps are given, measured worker shape, executor counts and partitions replace the static translation, and the report marks those values as measured.
+
+**What assess flags.** Releases before 6.6, applications with no Serverless equivalent (HBase, Presto, Flink), custom AMIs and bootstrap actions (custom image needed), Kerberos (a cluster-dedicated KDC from the Lake Formation integration is flagged as needing attention, enterprise Kerberos as not ready), GPU instances, Thrift metastores (network configuration needed), and step types that cannot run on Serverless (shell scripts, S3DistCp, Hadoop streaming).
+
+**Trial safety.** `--trial` refuses to run without at least one `--output-prefix-map`, skips any job whose arguments do not match the map, tags the trial application `migration-trial=true`, and `--revert` deletes only an application with that tag.
+
 ---
 
 ## Design Principles
@@ -326,6 +370,7 @@ A separate performance-optimized run of the full suite, generated from the same 
 | `format_to_job_config.py` | Convert recommendations to `sparkSubmitParameters` |
 | `lambda_orchestrator.py` | Lambda function for parallel extraction at scale |
 | `emr_s_app_consolidator.py` | Roll up per-job recommendations into EMR Serverless application settings (maximumCapacity, pre-initialized capacity) |
+| `emr_migrate.py` | EMR on EC2 to Serverless: assess, translate with a review report, fleet readiness, validate with an optional trial run |
 | `write_to_iceberg.py` | Persist recommendations to Iceberg table |
 
 ---
