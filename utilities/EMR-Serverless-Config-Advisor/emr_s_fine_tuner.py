@@ -346,17 +346,276 @@ def _compute_exec_limits(input_gb: float, vcpu: int, partitions: int = 0,
     return max_exec, min_exec
 
 
-# Serverless storage service limits, measured from job failures:
-# - "Serverless Storage limit exceeded" is raised on CUMULATIVE shuffle written
-#   by the job, not live/retained shuffle: two jobs failed at 4.88 TiB written
-#   while live shuffle stayed under 0.7 TiB (limit raised from ~2.0 TiB to
-#   4.88 TiB in Oct 2026). Gate at ~80% of it for day-to-day input growth.
+# Serverless storage limits:
+# - AWS documents a per-job-run limit on shuffle, spill and disk caching
+#   combined: 1 TB on releases/Regions with the raised limit, 200 GB on the
+#   base limit. The advisor gates on 1 TB of cumulative shuffle written + disk
+#   spill + disk cache written (the extractor's `disk_cache` block).
+# - Field note (EC2 -> Serverless migrations): some jobs ran with more than
+#   1 TB of shuffle written and failed only at 4.88 TiB written, so the 1 TB
+#   gate is conservative for those jobs.
 # - A single shuffle may not have more than 500K map tasks (one job with an
 #   891K-map-task stage runs on serverless storage only because its account
 #   profile raises this to 1M).
-SS_MAX_TOTAL_SHUFFLE_WRITE_GB = 4000
-SS_HARD_LIMIT_SHUFFLE_WRITE_GB = 5365  # 4 TiB + 904 GiB, the limit in the service's error message
+SS_MAX_JOB_FOOTPRINT_GB = 1024
 SS_MAX_MAP_TASKS_PER_SHUFFLE = 500_000
+# Other serverless storage requirements (AWS docs): release 7.12.0+, job
+# timeout of 24 hours or less, batch workloads only, workers above 2 vCPUs.
+FETCH_BOUND_WAIT_PCT = 20  # fetch wait above this share of run time: tune fetch batching
+SS_MAX_JOB_HOURS = 24
+SS_MIN_WORKER_VCPU = 4  # EMR Serverless worker sizes are 1, 2, 4, 8, 16 (32 on request): "above 2"
+
+# Always recommend this EMR release or the latest available one. 7.14+ carries
+# the raised 1 TB serverless storage limit (in supporting Regions) and is above
+# the 7.12.0 minimum for serverless storage.
+RECOMMENDED_RELEASE_LABEL = "emr-7.14.0"
+RECOMMENDED_RELEASE_NOTE = ("Use EMR release emr-7.14.0 or the latest available release. "
+                            "Serverless storage needs 7.12.0+, and 7.14+ raises its per-job-run limit to 1 TB "
+                            "in supporting Regions (200 GB otherwise).")
+
+
+def _ss_ineligible_reasons(spark_config, duration_hours, worker_vcpu):
+    """Reasons serverless storage cannot be used, beyond its size limits.
+
+    Streaming is detected from streaming properties in the source config.
+    Interactive sessions are not detectable from the event log.
+    """
+    reasons = []
+    if duration_hours and duration_hours > SS_MAX_JOB_HOURS:
+        reasons.append(f'run time {duration_hours:.1f} h exceeds the {SS_MAX_JOB_HOURS} h job timeout limit')
+    cfg = spark_config or {}
+    if any(str(k).startswith('spark.streaming.') or k == 'spark.sql.streaming.checkpointLocation' for k in cfg):
+        reasons.append('streaming workloads are not supported (batch only)')
+    if worker_vcpu is not None and worker_vcpu < SS_MIN_WORKER_VCPU:
+        reasons.append(f'workers of {worker_vcpu} vCPU or fewer are not supported (needs more than 2 vCPUs)')
+    return reasons
+
+
+# --- Application capacity, fast start, failure exclusion, spill diagnosis ---
+
+FAST_START_MAX_VCPU = 128  # start count capped at this many vCPU
+EXCLUDE_MIN_FAILURES = 5          # failed tasks before excludeOnFailure is worth setting
+EXCLUDE_HOST_SHARE = 0.5          # one host holds at least this share of the failures
+SPILL_TASK_MEM_FRACTION = 0.25    # shuffle read per task above this share of task memory: partitions too big
+SPILL_TASK_MEM_SHARE_OF_WORKER = 0.6  # spark.memory.fraction default
+
+
+def _clamp_to_application_capacity(rec, application_max_vcpu):
+    """Limit maxExecutors to the application's maximumCapacity (vCPU).
+
+    The application budget is shared by every run on it, so a recommendation
+    above it can never be reached. Returns a warning dict when it clamped.
+    """
+    if not application_max_vcpu:
+        return None
+    w = rec["worker"]
+    cap = max(1, int(application_max_vcpu) // w["vcpu"])
+    if w["max_executors"] <= cap:
+        return None
+    before = w["max_executors"]
+    w["max_executors"] = cap
+    w["min_executors"] = min(w["min_executors"], cap)
+    w["total_vcpu_capacity"] = cap * w["vcpu"]
+    w["total_memory_capacity"] = cap * w["memory_gb"]
+    cfg = rec["spark_configs"]
+    if "spark.dynamicAllocation.maxExecutors" in cfg:
+        cfg["spark.dynamicAllocation.maxExecutors"] = str(cap)
+    for k in ("spark.dynamicAllocation.minExecutors", "spark.dynamicAllocation.initialExecutors"):
+        if k in cfg and int(cfg[k]) > cap:
+            cfg[k] = str(cap)
+    return {
+        'type': 'application_max_capacity_clamp',
+        'severity': 'MEDIUM',
+        'message': (f'maxExecutors lowered from {before} to {cap}: the application maximumCapacity of '
+                    f'{application_max_vcpu} vCPU admits {cap} workers of {w["vcpu"]} vCPU. The budget is shared '
+                    'with every other run on the application, so raise maximumCapacity or accept a longer run.'),
+        'recommendation': f'spark.dynamicAllocation.maxExecutors={cap}',
+        'affected_stages': [],
+    }
+
+
+def _apply_fast_start(rec):
+    """Opt-in: start with enough executors and let Spark begin before all register.
+
+    Start count = min(maxExecutors, 128 vCPU worth of workers), set as both
+    initialExecutors and minExecutors. Spark begins once a quarter have
+    registered or after 10 s. maxExecutors is left as is (it is the limit
+    that keeps the start from holding idle capacity).
+    """
+    w, cfg = rec["worker"], rec["spark_configs"]
+    start = max(1, min(w["max_executors"], FAST_START_MAX_VCPU // w["vcpu"]))
+    if start <= int(cfg.get("spark.dynamicAllocation.minExecutors", 0) or 0):
+        start = int(cfg.get("spark.dynamicAllocation.minExecutors"))
+    cfg["spark.dynamicAllocation.initialExecutors"] = str(start)
+    cfg["spark.dynamicAllocation.minExecutors"] = str(start)
+    w["min_executors"] = start
+    cfg["spark.scheduler.minRegisteredResourcesRatio"] = "0.25"
+    cfg["spark.scheduler.maxRegisteredResourcesWaitingTime"] = "10s"
+    return {
+        'type': 'fast_start',
+        'severity': 'LOW',
+        'message': (f'Fast start (opt-in): start with {start} workers ({start * w["vcpu"]} vCPU, up to '
+                    f'{FAST_START_MAX_VCPU}) and begin once 25% have registered or after 10 s, so early stages do '
+                    'not wait on executor ramp-up. Measured on benchmark workloads only; A/B it on this job and '
+                    'keep maxExecutors as the cost limit.'),
+        'recommendation': f'spark.dynamicAllocation.minExecutors={start}',
+        'affected_stages': [],
+    }
+
+
+def _exclude_on_failure(failure_summary):
+    """(config, note) when failures concentrate on a few hosts, else ({}, None)."""
+    fs = failure_summary or {}
+    failed = fs.get("failed_tasks", 0) or 0
+    if failed < EXCLUDE_MIN_FAILURES or (fs.get("top_failure_host_share") or 0) < EXCLUDE_HOST_SHARE:
+        return {}, None
+    cfg = {"spark.excludeOnFailure.enabled": "true"}
+    if (fs.get("fetch_failed") or 0) > 0:
+        cfg["spark.excludeOnFailure.application.fetchFailure.enabled"] = "true"
+    return cfg, {
+        'type': 'exclude_on_failure',
+        'severity': 'MEDIUM',
+        'message': (f'{failed} task failures ({fs.get("fetch_failed", 0)} fetch failures, '
+                    f'{fs.get("executor_lost", 0)} executor losses); one host accounts for '
+                    f'{round(100 * fs["top_failure_host_share"])}% of them. Excluding failing hosts stops '
+                    'retries from landing on the same bad worker.'),
+        'recommendation': 'spark.excludeOnFailure.enabled=true',
+        'affected_stages': [],
+    }
+
+
+def _spill_diagnosis(stages_raw, worker_cfg):
+    """Say which kind of spill each spilling stage has, and the fix for it.
+
+    Reduce-side (reads shuffle): bytes per task are large against the memory a
+    task gets, so raise partitions. Map-side (scans input): the input split is
+    large against task memory, so lower spark.sql.files.maxPartitionBytes or
+    use more memory per core. Other spill with a small per-task load points at
+    a wide row or join build side; raise memory per core. Heuristic, from
+    stage totals: no plan is read.
+    """
+    task_mem_gb = worker_cfg["memory"] / max(worker_cfg["vcpu"], 1) * SPILL_TASK_MEM_SHARE_OF_WORKER
+    notes = []
+    for s in stages_raw or []:
+        spill = max(s.get('disk_spill_gb') or 0, 0)
+        tasks = s.get('num_tasks') or 0
+        if spill < 1 or tasks <= 0:
+            continue
+        read_pt = (s.get('shuffle_read_gb') or 0) / tasks
+        input_pt = (s.get('input_gb') or 0) / tasks
+        sid = s.get('stage_id')
+        if read_pt > SPILL_TASK_MEM_FRACTION * task_mem_gb:
+            cause, fix = 'reduce_side_partition_too_large', (
+                f'each task reads {read_pt * 1024:.0f} MB of shuffle against ~{task_mem_gb * 1024:.0f} MB of task '
+                'memory; raise spark.sql.shuffle.partitions for this stage')
+        elif input_pt > SPILL_TASK_MEM_FRACTION * task_mem_gb:
+            cause, fix = 'map_side_input_split_too_large', (
+                f'each task scans {input_pt * 1024:.0f} MB against ~{task_mem_gb * 1024:.0f} MB of task memory; '
+                'lower spark.sql.files.maxPartitionBytes or use a worker with more memory per core')
+        else:
+            cause, fix = 'wide_rows_or_join_build_side', (
+                'per-task input is small, so the spill comes from wide rows, a large join build side or an '
+                'aggregation buffer; give tasks more memory (more memory per core) or broadcast the small join side')
+        notes.append((spill, {
+            'type': f'spill_{cause}', 'severity': 'MEDIUM',
+            'message': f'Stage {sid} spilled {spill:.0f} GB to disk: {fix}.',
+            'recommendation': fix.split(';')[-1].strip(),
+            'affected_stages': [sid],
+        }))
+    notes.sort(key=lambda x: -x[0])
+    return [n for _, n in notes[:3]]  # the three largest spillers
+
+
+# --- Executor count and layout guards ---
+
+# One executor serving more shuffle than this slows every reducer fetching from
+# it: A/B runs of shuffle-heavy jobs on 16-vCPU layouts that served 29-81 GB of
+# shuffle write per executor spent 1.5-2.4x more task time in fetch wait than
+# 4-8 vCPU layouts serving 1-25 GB. Advice only; see _serving_load_note.
+MAX_SHUFFLE_SERVED_PER_EXECUTOR_GB = 30
+# vCPU above which a recommendation deserves a check of the application's
+# maximumCapacity and the account quota.
+CAPACITY_REVIEW_VCPU = 8000
+
+
+def _peak_task_demand(stages):
+    """Most tasks that can be runnable at once, from the stage DAG.
+
+    Stages at the same depth do not depend on each other, so their tasks can run
+    together; the widest depth bounds useful parallelism. Returns 0 when the
+    stages are unknown. Stages with no parent information all count as depth 1,
+    which only raises the bound (never undersizes).
+    """
+    by_id = {s.get('stage_id'): s for s in (stages or []) if s.get('stage_id') is not None}
+    depth = {}
+
+    def depth_of(sid, seen=()):
+        if sid in depth:
+            return depth[sid]
+        parents = [p for p in (by_id[sid].get('parent_ids') or []) if p in by_id and p not in seen]
+        depth[sid] = 1 + max((depth_of(p, seen + (sid,)) for p in parents), default=0)
+        return depth[sid]
+
+    per_depth = {}
+    for sid, s in by_id.items():
+        d = depth_of(sid)
+        per_depth[d] = per_depth.get(d, 0) + int(s.get('num_tasks') or 0)
+    return max(per_depth.values(), default=0)
+
+
+def _bound_by_task_demand(max_exec, min_exec, vcpu, stages):
+    """Lower max/min executors to what the job can keep busy.
+
+    Cores beyond the most tasks that can run at once never do work but are still
+    allocated by dynamic allocation. Never goes below the 3-executor minimum.
+    """
+    demand = _peak_task_demand(stages)
+    if demand <= 0:
+        return max_exec, min_exec, False
+    needed = max(3, -(-demand // vcpu))  # ceil
+    if max_exec <= needed:
+        return max_exec, min_exec, False
+    return needed, min(min_exec, needed), True
+
+
+def _capacity_review_note(total_vcpu, worker_vcpu):
+    """Warning when the recommendation could ask for more vCPU than an application usually allows."""
+    if total_vcpu <= CAPACITY_REVIEW_VCPU:
+        return None
+    return {
+        'type': 'application_capacity_review',
+        'severity': 'MEDIUM',
+        'message': (f'maxExecutors x {worker_vcpu} vCPU is up to {total_vcpu} vCPU. Check the application '
+                    'maximumCapacity and the account vCPU quota: workers beyond either limit are not allocated, '
+                    'and runs queue or slow down. Pass --application-max-vcpu to cap the recommendation.'),
+        'recommendation': 'raise maximumCapacity or pass --application-max-vcpu',
+        'affected_stages': [],
+    }
+
+
+def _serving_load_note(worker_cfg, max_exec, shuffle_write_gb, source_cores, proven_shape):
+    """Warning when 16 vCPU executors would each serve a lot of shuffle.
+
+    Advice only: validated configurations on 16 vCPU executors exist (the golden
+    fixtures include several), so the layout is not changed. The warning applies
+    when the source did not run 16 vCPU executors and the proven-shape rule did
+    not apply, because then nothing shows the larger shape serves this shuffle.
+    """
+    if worker_cfg["vcpu"] != 16 or proven_shape or (source_cores or 0) >= 16:
+        return None
+    served = shuffle_write_gb / max(max_exec, 1)
+    if served <= MAX_SHUFFLE_SERVED_PER_EXECUTOR_GB:
+        return None
+    return {
+        'type': 'shuffle_serving_load_layout',
+        'severity': 'MEDIUM',
+        'message': (f'16 vCPU workers would each serve ~{served:.0f} GB of shuffle write (above '
+                    f'{MAX_SHUFFLE_SERVED_PER_EXECUTOR_GB} GB), and every reducer fetches from them over the network. '
+                    f'The source did not run 16 vCPU executors, so nothing shows this shape serves the shuffle well. '
+                    f'If fetch wait is high, A/B 8 vCPU workers with {max_exec * 2} executors (same total cores).'),
+        'recommendation': 'A/B spark.executor.cores=8',
+        'affected_stages': [],
+    }
 
 
 # Average shuffle block size below which a reduce stage on EMR Serverless
@@ -635,6 +894,16 @@ def _calculate_executor_disk(shuffle_write_gb: float, disk_spill_gb: float,
     return f"{max(capacity_gb, tier_floor)}G"
 
 
+def _size_to_bytes(value):
+    """'512m' / '1g' / '134217728' -> bytes (0 if unparseable)."""
+    v = str(value).strip().lower()
+    mult = {'k': 1024, 'm': 1024 ** 2, 'g': 1024 ** 3, 't': 1024 ** 4}
+    try:
+        return int(float(v[:-1]) * mult[v[-1]]) if v and v[-1] in mult else int(float(v.rstrip('b')))
+    except ValueError:
+        return 0
+
+
 def _max_partition_bytes(input_gb: float, advisory_bytes: int = 0) -> str:
     """Compute maxPartitionBytes for scan stages.
     
@@ -765,7 +1034,9 @@ def _detect_window_group_limit_coalesce_regression(stages, sql_executions, execu
 
 def generate_dual_recommendations(input_path: str, limit: int = 100,
                                   target_partition_size_mib: int = 1024,
-                                  serverless_storage: bool = False) -> Tuple[List[Dict], List[Dict]]:
+                                  serverless_storage: bool = False,
+                                  application_max_vcpu: int = 0,
+                                  fast_start: bool = False) -> Tuple[List[Dict], List[Dict]]:
     """Generate cost, performance, and IO-optimized recommendations."""
 
     # Load metrics
@@ -810,6 +1081,8 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             'job_id': app_info.get('job_id'),
             'total_run_duration_hours': data.get('total_run_duration_hours', app_info.get('total_run_duration_hours')),
             '_task_activity_raw': data.get('task_activity'),
+            'disk_cache_written_gb': (data.get('disk_cache') or {}).get('disk_cache_written_gb', 0),
+            '_failure_summary': data.get('failure_summary'),
             'io_total_input_gb': io_data.get('total_input_gb'),
             'io_total_output_gb': io_data.get('total_output_gb', 0),
             'io_total_shuffle_read_gb': io_data.get('total_shuffle_read_gb'),
@@ -1263,6 +1536,9 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
         # Account for EC2 spill conservatively: Serverless has more memory per core
         # and AQE reduces spill, but not to zero. Use 10% of observed spill as safety floor.
         _eff_disk_spill = disk_spill_gb * (0.1 if is_ec2 else 1.0)
+        # Never ask for more cores than the job can keep busy.
+        max_exec_cost, min_exec_cost, _cut_cost = _bound_by_task_demand(
+            max_exec_cost, min_exec_cost, worker_cfg["vcpu"], stages_raw)
         executor_disk_cost = _calculate_executor_disk(
             s_out_gb, _eff_disk_spill, max_exec_cost,
             worker_vcpu=worker_cfg["vcpu"],
@@ -1312,6 +1588,8 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                 if _new_max_p != max_exec_perf:
                     max_exec_perf = _new_max_p
                     min_exec_perf = max(1, min(max_exec_perf - 2, max(5, max_exec_perf // 3)))
+        max_exec_perf, min_exec_perf, _cut_perf = _bound_by_task_demand(
+            max_exec_perf, min_exec_perf, worker_cfg["vcpu"], stages_raw)
         executor_disk_perf = _calculate_executor_disk(
             s_out_gb, _eff_disk_spill, max_exec_perf,
             worker_vcpu=worker_cfg["vcpu"],
@@ -1380,30 +1658,36 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                           if _max_map_tasks > 0 else None)
         _huge_map_small_blocks = (_max_map_tasks >= HUGE_MAP_TASKS and _peak_read_gb >= 100
                                   and _pred_block_kb is not None and _pred_block_kb < MIN_SHUFFLE_BLOCK_KB)
-        _ss_within_limits = (s_out_gb <= SS_MAX_TOTAL_SHUFFLE_WRITE_GB
-                             and _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE)
+        _disk_cache_gb = float(row.get('disk_cache_written_gb', 0.0) or 0.0)
+        _ss_footprint_gb = s_out_gb + disk_spill_gb + _disk_cache_gb
+        _ss_blocked = _ss_ineligible_reasons(_spark_config_raw, duration, worker_cfg["vcpu"])
+        _ss_within_limits = (_ss_footprint_gb <= SS_MAX_JOB_FOOTPRINT_GB
+                             and _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE
+                             and not _ss_blocked)
         # A source that spilled at Spark's default 200 (or its own small count)
         # and is re-recommended at >=5x the partitions spills no more: measured
         # 6.7 TB spill at 200 -> 0 at 1000 and 2000 on the job above.
+        _huge_map_scan = _huge_map_small_blocks and any(
+            (st.get('num_tasks', 0) or 0) == _max_map_tasks and (st.get('input_gb') or 0) > 0
+            and (st.get('shuffle_write_gb') or 0) > 0 for st in (stages_raw or []))
         _spill_from_partitions = (_huge_map_small_blocks and not _spill_free
                                   and min(sp_cost, sp_perf) >= 5 * (_src_parts or 200))
         if _huge_map_small_blocks:
             _maps_ok = _max_map_tasks <= SS_MAX_MAP_TASKS_PER_SHUFFLE
-            if _ss_within_limits:
+            if _ss_blocked:
+                _ss_text = ('Serverless storage is not available for this job: ' + '; '.join(_ss_blocked) + '.')
+                _ss_rec = 'serverless storage not eligible for this job'
+            elif _ss_within_limits:
                 _ss_text = ('Use serverless storage: spark.aws.serverlessStorage.enabled=true and remove every '
                             'spark.emr-serverless.*disk* key (within its limits: '
-                            f'{round(s_out_gb)} GB cumulative shuffle write <= {SS_MAX_TOTAL_SHUFFLE_WRITE_GB} GB, '
+                            f'{round(_ss_footprint_gb)} GB shuffle write + disk spill + disk cache <= {SS_MAX_JOB_FOOTPRINT_GB} GB '
+                            'per job run, '
                             f'{_max_map_tasks} map tasks <= {SS_MAX_MAP_TASKS_PER_SHUFFLE}).')
                 _ss_rec = 'spark.aws.serverlessStorage.enabled=true'
-            elif _maps_ok and s_out_gb <= SS_HARD_LIMIT_SHUFFLE_WRITE_GB:
-                _ss_text = ('Serverless storage fits under its hard limit but with little headroom '
-                            f'({round(s_out_gb)} GB cumulative shuffle write vs {SS_HARD_LIMIT_SHUFFLE_WRITE_GB} GB; '
-                            f'auto-enable gate {SS_MAX_TOTAL_SHUFFLE_WRITE_GB} GB). Test it on the current input size; '
-                            'input growth can push it over.')
-                _ss_rec = 'spark.aws.serverlessStorage.enabled=true (near the cumulative limit; test first)'
             else:
                 _ss_text = ('Serverless storage is over its limits here '
-                            f'({round(s_out_gb)} GB written vs {SS_HARD_LIMIT_SHUFFLE_WRITE_GB} GB, {_max_map_tasks} map '
+                            f'({round(_ss_footprint_gb)} GB shuffle write + disk spill + disk cache vs {SS_MAX_JOB_FOOTPRINT_GB} GB '
+                            f'per job run, {_max_map_tasks} map '
                             f'tasks vs {SS_MAX_MAP_TASKS_PER_SHUFFLE}); reduce the map-side task count at the source '
                             '(fewer, larger input files) instead.')
                 _ss_rec = 'reduce map-side task count'
@@ -1609,6 +1893,17 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             # zstd gives 50-100% better compression than lz4, reducing disk IO significantly
             if not is_ec2 and shuffle_fetch_wait_pct > 20 and cpu_pct < 50:
                 cfg["spark.io.compression.codec"] = "zstd"
+            # Fetch-bound: fetch more per round-trip. 96m is double Spark's 48m
+            # default; it enlarges Netty direct buffers, which are charged to
+            # memory overhead, so the increase is modest.
+            if not is_ec2 and shuffle_fetch_wait_pct > FETCH_BOUND_WAIT_PCT:
+                cfg["spark.reducer.maxSizeInFlight"] = "96m"
+            # Huge map count from a scan: bigger input splits mean fewer map
+            # tasks, and blocks = bytes / (maps x reducers) grow with them.
+            if _huge_map_scan:
+                _mpb = "1g" if _max_map_tasks >= 500_000 else "512m"
+                if _size_to_bytes(cfg.get("spark.sql.files.maxPartitionBytes", "128m")) < _size_to_bytes(_mpb):
+                    cfg["spark.sql.files.maxPartitionBytes"] = _mpb
             # Serverless storage: only when explicitly enabled and disk pressure is safe.
             # Eligibility is the service's hard limits, measured from failures:
             # cumulative shuffle written (not per stage - stages of 258 GB and
@@ -1673,6 +1968,8 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                 "total_memory_capacity": max_exec_cost * worker_cfg["memory"],
             },
             "spark_configs": build_spark_cfg(max_exec_cost, min_exec_cost, sp_cost, executor_disk_cost),
+            "recommended_release": RECOMMENDED_RELEASE_LABEL,
+            "recommended_release_note": RECOMMENDED_RELEASE_NOTE,
             "shuffle_tuned": {
                 "partitions": sp_cost,
                 "target_partition_size_mib": target_mib_cost,
@@ -1700,6 +1997,8 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
                 "total_memory_capacity": max_exec_perf * worker_cfg["memory"],
             },
             "spark_configs": build_spark_cfg(max_exec_perf, min_exec_perf, sp_perf, executor_disk_perf, cfg_mode="performance"),
+            "recommended_release": RECOMMENDED_RELEASE_LABEL,
+            "recommended_release_note": RECOMMENDED_RELEASE_NOTE,
             "shuffle_tuned": {
                 "partitions": sp_perf,
                 "target_partition_size_mib": target_mib_perf,
@@ -1763,6 +2062,82 @@ def generate_dual_recommendations(input_path: str, limit: int = 100,
             rules = f'{existing},{excluded_rule}' if existing else excluded_rule
             cost_rec['spark_configs']['spark.sql.optimizer.excludedRules'] = rules
             perf_rec['spark_configs']['spark.sql.optimizer.excludedRules'] = rules
+
+        for _rec in (cost_rec, perf_rec):
+            _clamp_note = _clamp_to_application_capacity(_rec, application_max_vcpu)
+            if _clamp_note and not any(n['type'] == _clamp_note['type'] for n in _rule_notes):
+                _rule_notes.append(_clamp_note)
+            if fast_start:
+                _fs_note = _apply_fast_start(_rec)
+                if not any(n['type'] == 'fast_start' for n in _rule_notes):
+                    _rule_notes.append(_fs_note)
+        if _cut_cost or _cut_perf:
+            _rule_notes.append({
+                'type': 'executors_bounded_by_task_demand',
+                'severity': 'LOW',
+                'message': (f'maxExecutors was lowered to match the most tasks that can run at once '
+                            f'({_peak_task_demand(stages_raw)} tasks, from the stage DAG). Cores beyond that never '
+                            'run a task but dynamic allocation still allocates and bills them.'),
+                'recommendation': 'spark.dynamicAllocation.maxExecutors',
+                'affected_stages': [],
+            })
+        _load_note = _serving_load_note(worker_cfg, cost_rec['worker']['max_executors'], s_out_gb,
+                                        orig_cores, _proven_shape) if not is_ec2 else None
+        if _load_note:
+            _rule_notes.append(_load_note)
+        _peak_vcpu = max(cost_rec['worker']['max_executors'], perf_rec['worker']['max_executors']) * worker_cfg['vcpu']
+        _cap_note = _capacity_review_note(_peak_vcpu, worker_cfg['vcpu'])
+        if _cap_note:
+            _rule_notes.append(_cap_note)
+        _ex_cfg, _ex_note = _exclude_on_failure(row.get('_failure_summary'))
+        if _ex_note:
+            cost_rec['spark_configs'].update(_ex_cfg)
+            perf_rec['spark_configs'].update(_ex_cfg)
+            _rule_notes.append(_ex_note)
+        _rule_notes.extend(_spill_diagnosis(stages_raw, worker_cfg))
+        if _huge_map_scan and 'spark.sql.files.maxPartitionBytes' in cost_rec['spark_configs']:
+            _rule_notes.append({
+                'type': 'huge_map_count_bigger_input_splits',
+                'severity': 'MEDIUM',
+                'message': (f'The {_max_map_tasks}-task scan is the huge map stage. '
+                            f'spark.sql.files.maxPartitionBytes={cost_rec["spark_configs"]["spark.sql.files.maxPartitionBytes"]} '
+                            '(default 128m) cuts its map tasks roughly in proportion and so grows the shuffle blocks. '
+                            'It does not change the count when the scan reads files smaller than the split size '
+                            '(compact small files at the source).'),
+                'recommendation': f'spark.sql.files.maxPartitionBytes={cost_rec["spark_configs"]["spark.sql.files.maxPartitionBytes"]}',
+                'affected_stages': [],
+            })
+
+        if serverless_storage and _ss_blocked and not _huge_map_small_blocks:
+            _rule_notes.append({
+                'type': 'serverless_storage_not_eligible',
+                'severity': 'MEDIUM',
+                'message': 'Serverless storage was requested but this job cannot use it: ' + '; '.join(_ss_blocked) + '.',
+                'recommendation': 'keep local disk (do not set spark.aws.serverlessStorage.enabled)',
+                'affected_stages': [],
+            })
+        if (cost_rec['spark_configs'].get('spark.aws.serverlessStorage.enabled') == 'true'
+                or perf_rec['spark_configs'].get('spark.aws.serverlessStorage.enabled') == 'true'):
+            _rule_notes.append({
+                'type': 'serverless_storage_bypasses_initial_capacity',
+                'severity': 'LOW',
+                'message': ('A job with serverless storage always provisions on-demand workers and leaves '
+                            'pre-initialized capacity unused, while that capacity keeps billing.'),
+                'recommendation': ('If the application has initialCapacity, remove it or keep this job on '
+                                   'local disk (no spark.aws.serverlessStorage.enabled).'),
+                'affected_stages': [],
+            })
+        if 'spark.reducer.maxSizeInFlight' in cost_rec['spark_configs']:
+            _rule_notes.append({
+                'type': 'fetch_batching_raised',
+                'severity': 'LOW',
+                'message': (f'Shuffle fetch wait is {shuffle_fetch_wait_pct:.0f}% of run time (> {FETCH_BOUND_WAIT_PCT}%). '
+                            'spark.reducer.maxSizeInFlight=96m (default 48m) batches more data per fetch round-trip. '
+                            'It enlarges Netty direct buffers, which count toward memory overhead, so if executors '
+                            'show off-heap or overhead OOMs, raise spark.executor.memoryOverhead.'),
+                'recommendation': 'spark.reducer.maxSizeInFlight=96m',
+                'affected_stages': [],
+            })
 
         if _rule_notes:
             cost_rec.setdefault('bottleneck_warnings', []).extend(_rule_notes)
@@ -1998,6 +2373,10 @@ if __name__ == "__main__":
                         help="Generate individual JSON files per job (1-jobname.json, 2-jobname.json, ...)")
     parser.add_argument("--serverless-storage", action="store_true",
                         help="Enable serverless storage recommendations (disabled by default)")
+    parser.add_argument("--application-max-vcpu", type=int, default=0,
+                        help="Application maximumCapacity in vCPU; maxExecutors is limited to what it admits")
+    parser.add_argument("--fast-start", action="store_true",
+                        help="Opt in: start with up to 128 vCPU of workers and begin at 25%% registered or 10 s")
     parser.add_argument("--write-to-iceberg-table",
                         help="Write recommendations to Iceberg table (catalog.database.table)")
     
@@ -2008,7 +2387,9 @@ if __name__ == "__main__":
         args.input_path,
         args.limit,
         args.target_partition_size,
-        serverless_storage=args.serverless_storage
+        serverless_storage=args.serverless_storage,
+        application_max_vcpu=args.application_max_vcpu,
+        fast_start=args.fast_start
     )
     
     # Determine which recommendations to generate

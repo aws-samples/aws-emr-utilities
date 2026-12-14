@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import emr_s_fine_tuner as ft  # noqa: E402
+import python_extractor as pe  # noqa: E402
 
 ft.log.setLevel(40)
 
@@ -148,18 +149,18 @@ def main():
     check("spilling_source_not_kept", cost["worker"]["memory_gb"] != 80,
           f"({cost['worker']['vcpu']}c/{cost['worker']['memory_gb']}g)")
 
-    many_tasks = extraction()
+    many_tasks = extraction(shuffle_write=900.0)
     many_tasks["task_summary"]["total_tasks"] = 200_000  # makes the tuner size a driver disk
     cost, _ = recommend(many_tasks)
     check("driver_disk_sized_without_ss", "spark.emr-serverless.driver.disk" in cost["spark_configs"])
     cost, _ = recommend(many_tasks, serverless_storage=True)
     cfg = cost["spark_configs"]
-    check("ss_enabled_under_cumulative_cap", cfg.get("spark.aws.serverlessStorage.enabled") == "true")
+    check("ss_enabled_under_job_footprint_cap", cfg.get("spark.aws.serverlessStorage.enabled") == "true")
     check("ss_strips_all_disk_keys", not any(k.startswith("spark.emr-serverless.") and "disk" in k for k in cfg),
           f"({[k for k in cfg if 'disk' in k]})")
 
-    cost, _ = recommend(extraction(shuffle_write=4500.0), serverless_storage=True)
-    check("ss_refused_over_cumulative_cap",
+    cost, _ = recommend(extraction(shuffle_write=1100.0), serverless_storage=True)
+    check("ss_refused_over_job_footprint_cap",
           cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
     big_maps = extraction()
     big_maps["stage_summary"]["stages"][0]["num_tasks"] = 600_000
@@ -169,7 +170,7 @@ def main():
 
     print("Huge map count")
 
-    def huge_maps(maps, write_gb=1921.0, spill=6000.0, parts=200):
+    def huge_maps(maps, write_gb=400.0, spill=2000.0, parts=200):
         # Scan with `maps` tasks writing one shuffle that a 2000-task join reads
         st_ = [stage(1, maps, write_gb=write_gb, task_sec=320000),
                stage(2, 2000, read_gb=1939.0, task_sec=260000, fetch_sec=245000,
@@ -194,20 +195,208 @@ def main():
     cost, _ = recommend(huge_maps(12_000), serverless_storage=True)
     check("ss_still_refused_on_spill_normal_maps",
           cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
-    cost, _ = recommend(huge_maps(230_400, write_gb=4500.0), serverless_storage=True)
+    # Disk spill counts toward the 1 TB per-job-run footprint with shuffle written.
+    cost, _ = recommend(huge_maps(230_400, write_gb=900.0, spill=2000.0), serverless_storage=True)
+    check("ss_footprint_counts_disk_spill", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+    cost, _ = recommend(huge_maps(230_400, write_gb=1921.0), serverless_storage=True)
     n = notes(cost).get("huge_map_count_small_blocks")
-    check("near_ss_cap_recommends_test_first", n is not None and "near the cumulative limit" in n["recommendation"])
-    check("near_ss_cap_not_auto_enabled", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+    check("over_1tb_recommends_fewer_maps", n is not None and n["recommendation"] == "reduce map-side task count")
     cost, _ = recommend(huge_maps(230_400, write_gb=6000.0), serverless_storage=True)
     n = notes(cost).get("huge_map_count_small_blocks")
     check("over_ss_cap_recommends_fewer_maps", n is not None and n["recommendation"] == "reduce map-side task count")
     check("over_ss_cap_not_enabled", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
 
+    print("Disk cache")
+    GB = 1024 ** 3
+
+    def blk(bid, disk_gb):
+        return {"Block ID": bid, "Status": {"Disk Size": int(disk_gb * GB), "Memory Size": 0}}
+
+    evs = [
+        {"Event": "SparkListenerTaskEnd", "Task Metrics": {"Updated Blocks": [blk("rdd_1_0", 100), blk("rdd_1_1", 100)]}},
+        {"Event": "SparkListenerTaskEnd", "Task Metrics": {"Updated Blocks": [blk("rdd_2_0", 50), blk("broadcast_3", 999)]}},
+        {"Event": "SparkListenerUnpersistRDD", "RDD ID": 1},
+        {"Event": "SparkListenerTaskEnd", "Task Metrics": {"Updated Blocks": [blk("rdd_2_0", 70)]}},
+        {"Event": "SparkListenerTaskEnd", "Task Metrics": {}},
+    ]
+    dc = pe.extract_disk_cache_metrics(evs)
+    check("disk_cache_written_counts_increases", dc["disk_cache_written_gb"] == 270.0, f"({dc})")
+    check("disk_cache_peak_before_unpersist", dc["peak_disk_cache_gb"] == 250.0, f"({dc})")
+    check("disk_cache_ignores_non_rdd_blocks", pe.extract_disk_cache_metrics(
+        [{"Event": "SparkListenerTaskEnd", "Task Metrics": {"Updated Blocks": [blk("broadcast_1", 500)]}}]
+    )["disk_cache_written_gb"] == 0)
+
+    cached = extraction(shuffle_write=500.0)
+    cost, _ = recommend(cached, serverless_storage=True)
+    check("ss_ok_without_cache", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") == "true")
+    cached["disk_cache"] = {"disk_cache_written_gb": 600.0}
+    cost, _ = recommend(cached, serverless_storage=True)
+    check("ss_footprint_counts_disk_cache",
+          cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+
+    print("Serverless storage eligibility, fetch tuning, release")
+    notes = lambda rec: {n["type"]: n for n in rec.get("bottleneck_warnings", [])}
+    ok = extraction(shuffle_write=500.0)
+    cost, perf = recommend(ok, serverless_storage=True)
+    check("release_recommended", cost.get("recommended_release") == "emr-7.14.0"
+          and perf.get("recommended_release") == "emr-7.14.0"
+          and "latest available" in cost.get("recommended_release_note", ""))
+    check("ss_enabled_when_eligible", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") == "true")
+    check("ss_initial_capacity_note", "serverless_storage_bypasses_initial_capacity" in notes(cost))
+
+    long_run = extraction(shuffle_write=500.0)
+    long_run["application_info"]["total_run_duration_hours"] = 30.0
+    cost, _ = recommend(long_run, serverless_storage=True)
+    check("ss_refused_over_24h", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true")
+    n = notes(cost).get("serverless_storage_not_eligible")
+    check("ss_refused_over_24h_explained", n is not None and "24 h" in n["message"])
+
+    streaming = extraction(shuffle_write=500.0)
+    streaming["spark_config"]["spark.sql.streaming.checkpointLocation"] = "s3://b/ckpt"
+    cost, _ = recommend(streaming, serverless_storage=True)
+    check("ss_refused_streaming", cost["spark_configs"].get("spark.aws.serverlessStorage.enabled") != "true"
+          and "serverless_storage_not_eligible" in notes(cost))
+    check("ss_small_worker_blocked", ft._ss_ineligible_reasons({}, 1.0, 2) != []
+          and ft._ss_ineligible_reasons({}, 1.0, 4) == [])
+
+    cost, _ = recommend(extraction(fetch_pct=30.0))
+    check("fetch_bound_raises_max_size_in_flight",
+          cost["spark_configs"].get("spark.reducer.maxSizeInFlight") == "96m"
+          and "fetch_batching_raised" in notes(cost), f"({cost['spark_configs'].get('spark.reducer.maxSizeInFlight')})")
+    cost, _ = recommend(extraction(fetch_pct=5.0))
+    check("not_fetch_bound_leaves_max_size_in_flight", "spark.reducer.maxSizeInFlight" not in cost["spark_configs"])
+
+    print("Capacity clamp, fast start, failure exclusion, spill diagnosis, input splits")
+    cost, perf = recommend(extraction())
+    base_max = cost["worker"]["max_executors"]
+    vcpu = cost["worker"]["vcpu"]
+    small = extraction()
+    with tempfile.TemporaryDirectory() as td:
+        os.makedirs(os.path.join(td, "task_stage_summary"))
+        with open(os.path.join(td, "task_stage_summary", "app.json"), "w") as f:
+            json.dump(small, f)
+        with contextlib.redirect_stdout(io.StringIO()):
+            c2, p2 = ft.generate_dual_recommendations(td, application_max_vcpu=vcpu * 10)
+        with contextlib.redirect_stdout(io.StringIO()):
+            c3, _ = ft.generate_dual_recommendations(td, fast_start=True)
+    c2, p2, c3 = c2[0], p2[0], c3[0]
+    check("capacity_clamps_max_executors", base_max > 10 and c2["worker"]["max_executors"] == 10
+          and c2["spark_configs"]["spark.dynamicAllocation.maxExecutors"] == "10"
+          and p2["worker"]["max_executors"] == 10, f"(was {base_max}, now {c2['worker']['max_executors']})")
+    check("capacity_clamp_explained", "application_max_capacity_clamp" in notes(c2))
+    check("no_clamp_without_limit", cost["worker"]["max_executors"] == base_max
+          and "application_max_capacity_clamp" not in notes(cost))
+    cfg3 = c3["spark_configs"]
+    check("fast_start_sets_start_and_scheduler", cfg3.get("spark.scheduler.minRegisteredResourcesRatio") == "0.25"
+          and cfg3.get("spark.scheduler.maxRegisteredResourcesWaitingTime") == "10s"
+          and cfg3["spark.dynamicAllocation.initialExecutors"] == cfg3["spark.dynamicAllocation.minExecutors"]
+          and int(cfg3["spark.dynamicAllocation.initialExecutors"]) <= int(cfg3["spark.dynamicAllocation.maxExecutors"]))
+    # Start is capped at 128 vCPU of workers unless the tuner's own minimum is already higher.
+    lo = {"worker": {"vcpu": 8, "memory_gb": 54, "max_executors": 100, "min_executors": 2},
+          "spark_configs": {"spark.dynamicAllocation.minExecutors": "2"}}
+    ft._apply_fast_start(lo)
+    check("fast_start_caps_start_at_128_vcpu", lo["spark_configs"]["spark.dynamicAllocation.initialExecutors"] == "16")
+    lo2 = {"worker": {"vcpu": 8, "memory_gb": 54, "max_executors": 5, "min_executors": 2},
+           "spark_configs": {"spark.dynamicAllocation.minExecutors": "2"}}
+    ft._apply_fast_start(lo2)
+    check("fast_start_never_exceeds_max", lo2["spark_configs"]["spark.dynamicAllocation.initialExecutors"] == "5")
+    check("fast_start_off_by_default", "spark.scheduler.minRegisteredResourcesRatio" not in cost["spark_configs"])
+
+    fs = pe.extract_failure_summary([
+        {"Event": "SparkListenerTaskEnd", "Task End Reason": {"Reason": "FetchFailed", "Block Manager Address": {"Host": "h1"}},
+         "Task Info": {"Host": "h2"}},
+        {"Event": "SparkListenerTaskEnd", "Task End Reason": {"Reason": "ExecutorLostFailure"}, "Task Info": {"Host": "h1"}},
+        {"Event": "SparkListenerTaskEnd", "Task End Reason": {"Reason": "ExceptionFailure"}, "Task Info": {"Host": "h1"}},
+        {"Event": "SparkListenerTaskEnd", "Task End Reason": {"Reason": "Success"}, "Task Info": {"Host": "h9"}},
+        {"Event": "SparkListenerTaskEnd", "Task End Reason": {"Reason": "TaskKilled"}, "Task Info": {"Host": "h9"}},
+    ])
+    check("failure_summary_counts", fs["failed_tasks"] == 3 and fs["fetch_failed"] == 1 and fs["executor_lost"] == 1
+          and fs["top_failure_host_count"] == 3 and fs["top_failure_host_share"] == 1.0, f"({fs})")
+    flaky = extraction()
+    flaky["failure_summary"] = {"failed_tasks": 20, "fetch_failed": 12, "executor_lost": 5,
+                                "top_failure_host_count": 15, "top_failure_host_share": 0.75}
+    cost, _ = recommend(flaky)
+    check("exclude_on_failure_on_concentrated_failures",
+          cost["spark_configs"].get("spark.excludeOnFailure.enabled") == "true"
+          and cost["spark_configs"].get("spark.excludeOnFailure.application.fetchFailure.enabled") == "true"
+          and "exclude_on_failure" in notes(cost))
+    flaky["failure_summary"]["top_failure_host_share"] = 0.2
+    cost, _ = recommend(flaky)
+    check("no_exclude_when_failures_spread", "spark.excludeOnFailure.enabled" not in cost["spark_configs"])
+    cost, _ = recommend(extraction())
+    check("no_exclude_without_failures", "spark.excludeOnFailure.enabled" not in cost["spark_configs"])
+
+    w = {"vcpu": 8, "memory": 54}  # ~4 GB of task memory
+    def spiller(**kw):
+        d = stage(5, 1000)
+        d.update(kw)
+        return d
+    types = lambda ns: [n["type"] for n in ns]
+    check("spill_reduce_side", types(ft._spill_diagnosis(
+        [spiller(shuffle_read_gb=3000.0, disk_spill_gb=400)], w)) == ["spill_reduce_side_partition_too_large"])
+    check("spill_map_side", types(ft._spill_diagnosis(
+        [spiller(input_gb=3000.0, disk_spill_gb=400)], w)) == ["spill_map_side_input_split_too_large"])
+    check("spill_wide_rows", types(ft._spill_diagnosis(
+        [spiller(shuffle_read_gb=10.0, input_gb=10.0, disk_spill_gb=400)], w)) == ["spill_wide_rows_or_join_build_side"])
+    check("spill_none_when_small", ft._spill_diagnosis([spiller(shuffle_read_gb=3000.0, disk_spill_gb=0.2)], w) == [])
+    check("spill_reports_largest_three", len(ft._spill_diagnosis(
+        [spiller(stage_id=i, shuffle_read_gb=3000.0, disk_spill_gb=100 + i) for i in range(6)], w)) == 3)
+
+    scan = huge_maps(230_400)
+    scan["stage_summary"]["stages"][0]["input_gb"] = 800.0
+    cost, _ = recommend(scan)
+    check("huge_map_scan_raises_input_split", cost["spark_configs"].get("spark.sql.files.maxPartitionBytes") == "512m"
+          and "huge_map_count_bigger_input_splits" in notes(cost),
+          f"({cost['spark_configs'].get('spark.sql.files.maxPartitionBytes')})")
+    cost, _ = recommend(huge_maps(230_400))
+    check("huge_map_non_scan_leaves_input_split",
+          "huge_map_count_bigger_input_splits" not in notes(cost))
+    check("size_to_bytes", ft._size_to_bytes("512m") == 512 * 1024 ** 2 and ft._size_to_bytes("1g") == 1024 ** 3
+          and ft._size_to_bytes("134217728") == 134217728 and ft._size_to_bytes("x") == 0)
+
+    print("No unvalidated scan or JVM settings")
+    # dataprefetch and transparent huge pages were A/B tested on a full-scale
+    # replica (3 runs per arm) and showed no gain, so they are not recommended.
+    cost, perf = recommend(extraction())
+    for label, rec in (("cost", cost), ("perf", perf)):
+        c = rec["spark_configs"]
+        check(f"no_prefetch_{label}", not any(k.startswith("spark.sql.dataprefetch.") for k in c))
+        check(f"no_huge_pages_{label}", "UseTransparentHugePages" not in c.get("spark.executor.extraJavaOptions", ""))
+
+    print("Task-demand bound, serving-load note, capacity review")
+    st = lambda i, tasks, parents=None: {"stage_id": i, "num_tasks": tasks, "parent_ids": parents or []}
+    # Two independent 1000-task stages run together (depth 1); the 300-task child depends on both.
+    dag = [st(1, 1000), st(2, 1000), st(3, 300, [1, 2])]
+    check("peak_demand_sums_same_depth", ft._peak_task_demand(dag) == 2000, f"({ft._peak_task_demand(dag)})")
+    check("peak_demand_chain_uses_widest", ft._peak_task_demand([st(1, 500), st(2, 800, [1]), st(3, 100, [2])]) == 800)
+    check("peak_demand_unknown_is_zero", ft._peak_task_demand([]) == 0 and ft._peak_task_demand(None) == 0)
+    check("peak_demand_survives_cycle", ft._peak_task_demand([st(1, 5, [2]), st(2, 7, [1])]) > 0)
+    check("bound_lowers_over_provisioned", ft._bound_by_task_demand(500, 100, 8, dag) == (250, 100, True))
+    check("bound_keeps_min_below_max", ft._bound_by_task_demand(500, 400, 8, dag) == (250, 250, True))
+    check("bound_leaves_fitting_alone", ft._bound_by_task_demand(200, 50, 8, dag) == (200, 50, False))
+    check("bound_ignores_unknown_stages", ft._bound_by_task_demand(500, 100, 8, []) == (500, 100, False))
+    check("bound_never_below_three", ft._bound_by_task_demand(50, 10, 8, [st(1, 4)]) == (3, 3, True))
+
+    big16 = {"vcpu": 16, "memory": 108}
+    note = ft._serving_load_note(big16, 20, 900.0, 8, False)
+    check("serving_note_when_16c_serves_too_much", note is not None and note["type"] == "shuffle_serving_load_layout"
+          and "40 executors" in note["message"], f"({note and note['message'][:60]})")
+    check("serving_note_off_under_limit", ft._serving_load_note(big16, 100, 900.0, 8, False) is None)
+    check("serving_note_off_for_8c", ft._serving_load_note({"vcpu": 8, "memory": 54}, 2, 900.0, 4, False) is None)
+    check("serving_note_off_when_source_16c", ft._serving_load_note(big16, 20, 900.0, 16, False) is None)
+    check("serving_note_off_when_proven", ft._serving_load_note(big16, 20, 900.0, 8, True) is None)
+
+    check("capacity_review_over_threshold", ft._capacity_review_note(8001, 8)["type"] == "application_capacity_review"
+          and "8001 vCPU" in ft._capacity_review_note(8001, 8)["message"])
+    check("capacity_review_at_threshold_silent", ft._capacity_review_note(8000, 8) is None)
+    cost, _ = recommend(extraction())
+    check("no_capacity_review_normally", "application_capacity_review" not in notes(cost))
+
     tail = {"driver_only_tail_sec": 820, "max_idle_gap_sec": 20}
     cost, _ = recommend(extraction(task_activity=tail))
     check("tail_timeout_set", cost["spark_configs"].get(
         "spark.dynamicAllocation.shuffleTracking.timeout") == "300s")
-    cost, _ = recommend(extraction(task_activity=tail), serverless_storage=True)
+    cost, _ = recommend(extraction(task_activity=tail, shuffle_write=900.0), serverless_storage=True)
     check("tail_timeout_skipped_on_ss",
           "spark.dynamicAllocation.shuffleTracking.timeout" not in cost["spark_configs"])
 

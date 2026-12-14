@@ -1121,6 +1121,89 @@ def extract_spill_summary(events):
 
 
 
+def extract_disk_cache_metrics(events):
+    """Disk bytes used by cached RDD blocks (persist with a disk storage level).
+
+    Serverless storage counts shuffle, spill and disk caching together per job
+    run. Block disk sizes come from the "Updated Blocks" list on each task's
+    metrics and from SparkListenerBlockUpdated when logged. Unpersisted RDDs
+    free their blocks. Returns bytes written to disk cache (cumulative, each
+    increase in a block's disk size) and the peak held at once.
+    """
+    block_disk = {}  # block id -> current disk bytes
+    live = peak = written = 0
+
+    def update(block_id, disk_size):
+        nonlocal live, peak, written
+        if not str(block_id).startswith("rdd_"):
+            return
+        prev = block_disk.get(block_id, 0)
+        block_disk[block_id] = disk_size
+        live += disk_size - prev
+        if disk_size > prev:
+            written += disk_size - prev
+        peak = max(peak, live)
+
+    for event in events:
+        name = event.get("Event")
+        if name == "SparkListenerTaskEnd":
+            for blk in (event.get("Task Metrics") or {}).get("Updated Blocks") or []:
+                status = blk.get("Status") or {}
+                update(blk.get("Block ID"), status.get("Disk Size", 0) or 0)
+        elif name == "SparkListenerBlockUpdated":
+            info = event.get("Block Updated Info") or {}
+            update(info.get("Block ID"), info.get("Disk Size", 0) or 0)
+        elif name == "SparkListenerUnpersistRDD":
+            prefix = f"rdd_{event.get('RDD ID')}_"
+            for bid in [b for b in block_disk if b.startswith(prefix)]:
+                live -= block_disk.pop(bid)
+
+    gb = 1024 ** 3
+    return {
+        "disk_cache_written_bytes": written,
+        "disk_cache_written_gb": round(written / gb, 2),
+        "peak_disk_cache_bytes": peak,
+        "peak_disk_cache_gb": round(peak / gb, 2),
+    }
+
+
+def extract_failure_summary(events):
+    """Task failures by cause and host, for excludeOnFailure decisions.
+
+    Counts fetch failures and executor-lost failures, and failed tasks per
+    host. Consumers treat the block as optional.
+    """
+    from collections import Counter
+    by_host = Counter()
+    fetch_failed = executor_lost = failed = 0
+    for event in events:
+        if event.get("Event") != "SparkListenerTaskEnd":
+            continue
+        reason = event.get("Task End Reason") or {}
+        name = reason.get("Reason", "Success")
+        if name in ("Success", "TaskKilled"):
+            continue
+        failed += 1
+        if name == "FetchFailed":
+            fetch_failed += 1
+            host = (reason.get("Block Manager Address") or {}).get("Host")  # host serving the missing block
+        else:
+            if name == "ExecutorLostFailure":
+                executor_lost += 1
+            host = (event.get("Task Info") or {}).get("Host")
+        if host:
+            by_host[host] += 1
+    top = by_host.most_common(1)
+    return {
+        "failed_tasks": failed,
+        "fetch_failed": fetch_failed,
+        "executor_lost": executor_lost,
+        "hosts_with_failures": len(by_host),
+        "top_failure_host_count": top[0][1] if top else 0,
+        "top_failure_host_share": round(top[0][1] / failed, 3) if top and failed else 0.0,
+    }
+
+
 def extract_job_details(events):
     """Extract detailed job-level metrics"""
     from collections import defaultdict
@@ -4254,6 +4337,8 @@ def process_application(args_tuple: Tuple[str, List[str], str]) -> Tuple[str, Di
     sql_metrics = extract_sql_metrics(all_events)
     driver_metrics = extract_driver_metrics(all_events)
     spill_summary = extract_spill_summary(all_events)
+    disk_cache = extract_disk_cache_metrics(all_events)
+    failure_summary = extract_failure_summary(all_events)
 
     # Merge stage details into stage_summary (match Spark output)
     # Spark's stage_io groups TaskEnd by stage_id (not attempt), so aggregate
@@ -4393,8 +4478,16 @@ def process_application(args_tuple: Tuple[str, List[str], str]) -> Tuple[str, Di
         "max_stage_shuffle_read_gb": round(max_stage_shuffle_read, 2),
         "max_stage_shuffle_write_gb": round(max_stage_shuffle_write, 2),
         "max_stage_disk_spill_gb": round(max_stage_disk_spill, 2),
-        "emr_serverless_storage_eligible": max_stage_shuffle_write <= 200,
-        "emr_serverless_storage_limit_gb": 200,
+        "disk_cache_written_gb": disk_cache["disk_cache_written_gb"],
+        # Serverless storage limit is per job run across shuffle, spill and
+        # disk caching combined (1 TB on the raised limit, 200 GB base).
+        "serverless_storage_footprint_gb": round(
+            io_app.get("total_shuffle_write_gb", 0) + spill_summary.get("total_disk_spilled_gb", 0)
+            + disk_cache["disk_cache_written_gb"], 2),
+        "emr_serverless_storage_eligible": (
+            io_app.get("total_shuffle_write_gb", 0) + spill_summary.get("total_disk_spilled_gb", 0)
+            + disk_cache["disk_cache_written_gb"]) <= 1024,
+        "emr_serverless_storage_limit_gb": 1024,
     }
 
     # Build task_stage output matching Spark extractor format
@@ -4415,6 +4508,8 @@ def process_application(args_tuple: Tuple[str, List[str], str]) -> Tuple[str, Di
         "executor_summary": executor_summary,
         "io_summary": io_summary,
         "spill_summary": spill_summary,
+        "disk_cache": disk_cache,
+        "failure_summary": failure_summary,
         "shuffle_data_summary": shuffle_data_summary,
         "total_cost_factor": executor_summary.get("total_cost_factor", 0),
         "driver_metrics": driver_metrics,

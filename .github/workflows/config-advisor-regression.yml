@@ -8,11 +8,15 @@ on:
   pull_request:
     paths:
       - 'utilities/EMR-Serverless-Config-Advisor/emr_s_fine_tuner.py'
+      - 'utilities/EMR-Serverless-Config-Advisor/python_extractor.py'
+      - 'utilities/EMR-Serverless-Config-Advisor/emr_migrate.py'
       - 'utilities/EMR-Serverless-Config-Advisor/tests/**'
   push:
     branches: [main]
     paths:
       - 'utilities/EMR-Serverless-Config-Advisor/emr_s_fine_tuner.py'
+      - 'utilities/EMR-Serverless-Config-Advisor/python_extractor.py'
+      - 'utilities/EMR-Serverless-Config-Advisor/emr_migrate.py'
       - 'utilities/EMR-Serverless-Config-Advisor/tests/**'
 
 jobs:
@@ -25,7 +29,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install recommender dependencies
-        run: pip install pandas boto3
+        run: pip install pandas boto3 zstandard
       - name: Run golden-fixture regression suite
         working-directory: utilities/EMR-Serverless-Config-Advisor
         run: python3 tests/test_recommender_golden.py
@@ -35,3 +39,6 @@ jobs:
       - name: Run field-rule unit tests
         working-directory: utilities/EMR-Serverless-Config-Advisor
         run: python3 tests/test_field_rules.py
+      - name: Run EC2 -> Serverless migration tests
+        working-directory: utilities/EMR-Serverless-Config-Advisor
+        run: python3 tests/test_migrate.py
