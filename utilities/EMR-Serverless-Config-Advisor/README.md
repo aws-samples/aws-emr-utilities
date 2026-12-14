@@ -270,7 +270,7 @@ It outputs a recommended `maximumCapacity` (with configurable `--headroom`, defa
 | Assess | `assess --cluster-id j-XXXX` | The cluster and each step marked `READY`, `NEEDS_ATTENTION` or `NOT_READY`, with the reason and the fix |
 | Translate | `translate --cluster-id j-XXXX --output-dir plan/` | `application.json`, one StartJobRun request per Spark step, and `REVIEW.md` |
 | Fleet | `fleet --live` or `fleet --cluster-dir dumps/` | Readiness counts across clusters and the most common blockers |
-| Validate | `validate --plan-dir plan/` | Static checks; add `--trial` for a watched run against scratch output |
+| Validate | `validate --plan-dir plan/` | Static checks; add `--trial` for a trial run against scratch output |
 
 ```bash
 # 1. What can move? (read-only EMR calls)

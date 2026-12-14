@@ -16,7 +16,7 @@ steps. Nothing in the source cluster is changed at any step.
   fleet      Run `assess` over many clusters and summarise readiness and the
              most common blockers.
   validate   Static checks on a translated plan (always), and an optional
-             watched trial run that compares the Serverless run with the EC2
+             trial run that compares the Serverless run with the EC2
              baseline. `--revert` deletes only what the trial created.
 
 Inputs work offline or live:
@@ -1148,7 +1148,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     f.add_argument("--region")
     f.add_argument("--output", help="write the markdown summary here (JSON next to it)")
 
-    v = sub.add_parser("validate", help="static checks, then an optional watched trial run")
+    v = sub.add_parser("validate", help="static checks, then an optional trial run")
     v.add_argument("--plan-dir", required=True)
     v.add_argument("--trial", action="store_true", help="create a trial application and run each job once")
     v.add_argument("--application-role", help="execution role ARN for the trial runs")
