@@ -354,17 +354,14 @@ def main():
     check("size_to_bytes", ft._size_to_bytes("512m") == 512 * 1024 ** 2 and ft._size_to_bytes("1g") == 1024 ** 3
           and ft._size_to_bytes("134217728") == 134217728 and ft._size_to_bytes("x") == 0)
 
-    print("Data prefetch and huge pages")
+    print("No unvalidated scan or JVM settings")
+    # dataprefetch and transparent huge pages were A/B tested on a full-scale
+    # replica (3 runs per arm) and showed no gain, so they are not recommended.
     cost, perf = recommend(extraction())
     for label, rec in (("cost", cost), ("perf", perf)):
         c = rec["spark_configs"]
-        check(f"prefetch_confs_{label}", c.get("spark.sql.dataprefetch.enabled") == "true"
-              and c.get("spark.sql.dataprefetch.filescan.parallelizeChunkDownloads") == "true"
-              and c.get("spark.sql.dataprefetch.filescan.checkInstanceType") == "false")
-        check(f"huge_pages_{label}", c.get("spark.executor.extraJavaOptions") == "-XX:+UseTransparentHugePages")
-    check("prefetch_note", "data_prefetch_and_huge_pages" in notes(cost))
-    ss_cost, _ = recommend(extraction(shuffle_write=500.0), serverless_storage=True)
-    check("prefetch_kept_with_ss", ss_cost["spark_configs"].get("spark.sql.dataprefetch.enabled") == "true")
+        check(f"no_prefetch_{label}", not any(k.startswith("spark.sql.dataprefetch.") for k in c))
+        check(f"no_huge_pages_{label}", "UseTransparentHugePages" not in c.get("spark.executor.extraJavaOptions", ""))
 
     print("Task-demand bound, serving-load note, capacity review")
     st = lambda i, tasks, parents=None: {"stage_id": i, "num_tasks": tasks, "parent_ids": parents or []}
